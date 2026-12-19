@@ -110,6 +110,12 @@ void Positions::Flush() {
     writer_->DoScheduledWrite();
 }
 
+std::pair<base::FilePath, std::string> Positions::Snapshot() {
+  if (!writer_)
+    return {};
+  return {writer_->path(), Serialize(map_)};
+}
+
 std::optional<std::string> Positions::SerializeData() {
   return Serialize(map_);
 }

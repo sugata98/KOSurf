@@ -182,7 +182,7 @@ book sets its running heads. Nothing that can be tapped uses them.
 ```
 portrait                          landscape
 +--------------------------------+   +--------------------------------------+
-| ← → ↻ [ address ] ⛶  books  …  |   | ← → ↻ [    address    ] ⛶  books  …  |
+| ← → ↻ [ address ] ▤ ⛶ books … |   | ← → ↻ [    address    ] ▤ ⛶ books …  |
 |--------------------------------|   |--------------------------------------|
 |                                |   |                                      |
 |          the page              |   |              the page                |
@@ -190,10 +190,14 @@ portrait                          landscape
 +--------------------------------+   +--------------------------------------+
 ```
 
-- The 112 px toolbar has six 96 px targets flanking the address. Back,
-  Forward and Reload (Stop while loading) sit on the left. Full screen,
-  Library and More sit on the right. At widths up to 900 px, Full screen and
-  Library remain available in More. Tap the address to edit it directly.
+- The 112 px toolbar has seven 96 px targets flanking the address. Back,
+  Forward and Reload (Stop while loading) sit on the left. Article mode,
+  Full screen, Library and More sit on the right. At widths up to 900 px,
+  Full screen and Library remain available in More; Article mode stays.
+  Tap the address to edit it directly.
+- Article mode (▤) is lit, a white tile with an ink icon, while it is on,
+  so its state shows without opening anything. It is dimmed on kosurf's own
+  pages, where it does not apply.
 - The fixed strip uses #111 with white icons. The rounded field uses #333
   with the host in white and the path in #CCC. The path truncates first.
   Saved articles show their title. No loading animation runs on the panel.
@@ -234,6 +238,44 @@ portrait                          landscape
   context stays visible.
 - The layout follows the logical size after rotation, with the same
   functions in both orientations.
+
+### Article mode
+
+Two copies of one Claude article were tested on the Kobo. A is the
+original; B is the same article rebuilt by hand for the panel. B read
+better, and these are the differences that made it so:
+
+| | A, original | B, for the Kobo |
+|---|---|---|
+| Ground | navy (#0B1433), light text, tinted panels | white paper, ink (#101618) |
+| Body type | 16.5 px sans: tiny at 300 ppi | serif, 32 px on the Kobo, 1.52 leading |
+| Measure | up to 1240 px, multi-column | one column, 36 em |
+| Headings | 800 weight display face | bold sans over a 2 px rule |
+| Cards, buttons | filled, rounded, coloured | outlined; a 0.22 em teal rule on the left |
+| Motion | 5 CSS loops and a timer, always running | still until asked: Play, Back, Next, "2 / 8" |
+| Diagrams | drawn light-on-dark | drawn dark-on-light |
+| Navigation | sticky row of chips | plain links in the flow |
+
+Article mode does the same to any page, in place, so the page's own
+scripts, fields and buttons keep working (`ui/article.js`, run in kosurf's
+isolated world when the page's text is in, and again when it has loaded):
+
+- It finds the article, the deepest element holding 70% of the reading
+  text, and hides what is beside it: navigation, sidebars, footers, fixed
+  banners. A page that is all article (an artifact) keeps its whole body.
+- It sets B's type, measure, rules, cards and buttons, and type the page set
+  smaller (bylines, captions) stays 0.85 em.
+- A diagram (a drawing, or a painted panel that is mostly picture) keeps its
+  own drawing. One drawn on a dark ground is inverted, with photos inverted
+  back, which turns it light as in B.
+- Transitions are off. One-off entrances are shown finished. Loops hold
+  still, and their diagram gets Play, Back and Next, eight still frames at
+  0.9 s each, so the panel refreshes only when you ask.
+- Turning it off removes everything it added and resumes the motion, and
+  both ways keep you on the line you were reading.
+
+The setting is kept in `data/article-mode` and applies to every web page and
+saved page until it is turned off.
 
 ### Signature
 

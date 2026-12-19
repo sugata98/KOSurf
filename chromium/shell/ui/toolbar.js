@@ -33,6 +33,7 @@ function render() {
     loading: p.get('loading') === '1',
     menu: p.get('menu') === '1',
     orientation: p.get('orientation') || 'auto',
+    article: p.get('article') || 'na',
   };
   const shown = state.title || where(state.url) || 'kosurf';
   let primary = shown;
@@ -59,6 +60,9 @@ function render() {
   reload.dataset.command = state.loading ? 'stop' : 'reload';
   document.body.classList.toggle('loading', state.loading);
   renderOrientation();
+  const article = document.getElementById('article');
+  article.disabled = state.article === 'na';
+  article.setAttribute('aria-pressed', String(state.article === 'on'));
   const opening = state.menu && !document.body.classList.contains('menu-open');
   if (!state.menu && typeof showKeyboard === 'function') showKeyboard(false);
   document.body.classList.toggle('menu-open', state.menu);
@@ -73,6 +77,7 @@ function render() {
 }
 
 document.getElementById('back').addEventListener('click', () => send('back'));
+document.getElementById('article').addEventListener('click', () => send('article', state.article === 'on' ? 'off' : 'on'));
 document.getElementById('forward').addEventListener('click', () => send('forward'));
 function editAddress() {
   address.focus();

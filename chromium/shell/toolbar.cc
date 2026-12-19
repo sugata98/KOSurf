@@ -51,7 +51,7 @@ std::string Toolbar::EncodeState(const State& s) {
          "&url=" + enc(s.url.spec()) + "&back=" + Flag(s.can_go_back) +
          "&forward=" + Flag(s.can_go_forward) +
          "&loading=" + Flag(s.loading) + "&menu=" + Flag(s.menu_open) +
-         "&orientation=" + enc(s.orientation);
+         "&orientation=" + enc(s.orientation) + "&article=" + enc(s.article);
 }
 
 void Toolbar::SetState(const State& state) {
