@@ -7,70 +7,176 @@
 <title>Library</title>
 <link rel="stylesheet" href="kosurf.css">
 <style>
-  /* A contents page: the library reads like the front of a book. */
-  main { padding: 56px var(--margin) var(--margin); max-width: 1200px; }
+  /* The library reads like the front of a book: a contents page, with the
+     page you are reading set apart above it. Titles are the content, so
+     they get the book face; everything about them uses the interface face.
+     See docs/DESIGN.md, Signature. */
+  :root {
+    --book: "Literata", "Charis SIL", "Noto Serif", Georgia, serif;
+    /* The one colour kosurf uses, for the bookmark ribbon. Its luma is near
+       #444444, so a greyscale panel shows it as a solid dark grey. */
+    --ribbon: #b4141e;
+  }
 
-  header { padding-bottom: 24px; border-bottom: var(--line) solid var(--ink); }
-  h1 { font-size: 56px; font-weight: 700; line-height: 1.1; margin: 0; }
-  header p { margin: 12px 0 0; font-size: var(--small); color: var(--quiet); }
+  main { padding: 64px 72px 56px; }
 
-  ol { list-style: none; margin: 0; padding: 0; }
-  li { border-bottom: var(--line) solid var(--rule); }
+  .masthead {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    padding-bottom: 20px;
+    border-bottom: 6px solid var(--ink);
+  }
+  .masthead h1 {
+    margin: 0;
+    font-size: 26px;
+    font-weight: 700;
+    letter-spacing: 0.24em;
+    text-transform: uppercase;
+  }
+  .masthead .count { font-size: var(--small); color: var(--quiet); }
 
-  a.row {
+  /* Continue reading: the one large thing on the page. */
+  a.current {
+    color: inherit;
+    text-decoration: none;
+    -webkit-user-select: none;
+    user-select: none;
+    position: relative;
+    display: block;
+    padding: 56px 0 48px 72px;
+    min-height: auto;
+    border-bottom: var(--line) solid var(--ink);
+  }
+  .ribbon {
+    position: absolute;
+    left: 8px;
+    top: 0;
+    width: 32px;
+    height: 104px;
+    background: var(--ribbon);
+    clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 80%, 0 100%);
+  }
+  .current .eyebrow {
+    font-size: var(--small);
+    font-weight: 700;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+  }
+  .current .title {
+    margin: 16px 0 32px;
+    font: 600 64px/1.12 var(--book);
+    overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .meter {
     display: grid;
     grid-template-columns: 1fr auto;
-    column-gap: var(--gap);
-    align-items: baseline;
-    padding: 28px var(--gap) 24px;
+    align-items: center;
+    gap: 24px;
+  }
+  .meter .track { height: 8px; background: var(--rule); }
+  .meter .fill { height: 100%; background: var(--ink); }
+  .meter .read { font-weight: 700; font-variant-numeric: tabular-nums; }
+  .current .when { margin-top: 12px; font-size: var(--small); color: var(--quiet); }
+  a.current:active { background: var(--ink); color: var(--paper); }
+  a.current:active .ribbon { background: var(--paper); }
+  a.current:active .track { background: var(--quiet); }
+  a.current:active .fill { background: var(--paper); }
+  a.current:active .when { color: var(--paper); }
+
+  /* The contents. */
+  section h2 {
+    margin: 56px 0 8px;
+    font-size: var(--small);
+    font-weight: 700;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+  }
+  ol { list-style: none; margin: 0; padding: 0; }
+  li + li { border-top: var(--line) solid var(--rule); }
+  a.row {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    align-items: end;
+    column-gap: 16px;
+    padding: 24px 0;
     min-height: 128px;
   }
-  .title {
-    font-weight: 700;
+  .row .title {
+    font: 600 40px/1.2 var(--book);
     overflow-wrap: anywhere;
     display: -webkit-box;
     -webkit-line-clamp: 2;
     -webkit-box-orient: vertical;
     overflow: hidden;
   }
-  .when { font-size: var(--small); color: var(--quiet); white-space: nowrap; }
-  .file { grid-column: 1 / -1; font-size: var(--small); color: var(--quiet); margin-top: 6px; }
-  a.row:active .when, a.row:active .file { color: var(--paper); }
-
-  /* Reading progress: a 2 px rule under the title, as long as the share read. */
-  .read {
-    grid-column: 1 / -1;
-    height: var(--line);
-    margin-top: 16px;
-    background: var(--ink);
-    width: 0;
+  /* Dot leaders: square 4 px dots, so every pixel is black or white. */
+  .row .leader {
+    min-width: 48px;
+    height: 4px;
+    margin-bottom: 12px;
+    background-image: linear-gradient(to right, var(--ink) 4px, transparent 4px);
+    background-size: 14px 4px;
+    background-repeat: repeat-x;
+    background-position: right;
   }
-  a.row:active .read { background: var(--paper); }
+  .row .state {
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+    min-width: 3.2em;
+  }
+  .row .state.done { font-weight: 400; color: var(--quiet); }
+  .row .when {
+    grid-column: 1 / -1;
+    margin-top: 8px;
+    font-size: var(--small);
+    color: var(--quiet);
+  }
+  a.row:active .leader {
+    background-image: linear-gradient(to right, var(--paper) 4px, transparent 4px);
+  }
+  a.row:active .state, a.row:active .when { color: var(--paper); }
 
-  .empty { padding: 64px 0; max-width: 30em; }
-  .empty h2 { font-size: 40px; margin: 0 0 16px; }
-  .empty p { margin: 0 0 16px; }
+  .colophon {
+    margin-top: 64px;
+    padding-top: 20px;
+    border-top: var(--line) solid var(--ink);
+    font-size: var(--small);
+    color: var(--quiet);
+    overflow-wrap: anywhere;
+  }
+
+  /* Nothing saved yet. */
+  .empty { padding: 120px 0 0; max-width: 32em; }
+  .empty h2 { margin: 0 0 32px; font: 600 64px/1.12 var(--book); }
+  .empty p { margin: 0 0 24px; }
   .empty code {
     font: inherit;
-    font-size: 30px;
+    font-weight: 700;
     overflow-wrap: anywhere;
-    border-bottom: var(--line) solid var(--ink);
   }
 </style>
 </head>
 <body>
   <main>
-    <header>
+    <header class="masthead">
       <h1>Library</h1>
-      <p id="count"></p>
+      <span class="count" id="count"></span>
     </header>
-    <ol id="list"></ol>
+    <div id="current"></div>
+    <div id="contents"></div>
     <div class="empty" id="empty" hidden>
-      <h2>Nothing saved yet</h2>
+      <h2>Nothing on the shelf yet</h2>
       <p>Save a page as an HTML file, then copy it to this folder on your Kobo:</p>
-      <p><code id="folder"></code></p>
+      <p><code id="empty-folder"></code></p>
       <p>It appears here the next time you open the library.</p>
     </div>
+    <footer class="colophon" id="colophon" hidden></footer>
   </main>
   <script src="library-data.js"></script>
   <script src="library.js"></script>

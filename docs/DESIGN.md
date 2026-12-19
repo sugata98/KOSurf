@@ -111,6 +111,11 @@ distraction-free experience, with a reliable way back).
   colour belongs to content. The chrome stays monochrome
   (`toolbars.md › Best practices`: prefer the monochrome look over colourful
   content). Meaning is never carried by colour alone (`accessibility.md › Vision`).
+  One exception, in the library only: the bookmark ribbon on "Continue
+  reading" is a deep red, `#B4141E`. It is a large solid shape, so
+  the 150 ppi colour layer renders it cleanly, and its luma is close to
+  `#444444`, so a greyscale panel shows it as a solid dark grey that means
+  the same thing.
 - **No fills, shadows, blur or gradients.** They ghost and dither on E Ink.
   Shape comes from type, spacing and 2 px black rules.
 - **Pressed means inverted.** A touched control turns solid black with white
@@ -137,10 +142,19 @@ Apple's point is about 1/163 inch. Converted to the Libra Colour's pixels:
 
 ### Type
 
-One family: Atkinson Hyperlegible (SIL OFL), chosen for its open shapes and
-distinct letterforms, which survive the panel's colour layer and the way it
-softens greys. Hierarchy comes from size and weight, never colour. Sentence
-case everywhere, with no all-caps labels.
+Atkinson Hyperlegible (SIL OFL) for the interface, chosen for its open shapes
+and distinct letterforms, which survive the panel's colour layer and the way
+it softens greys. Hierarchy comes from size and weight, never colour.
+Sentence case everywhere.
+
+The library's titles are content, so they are set in a book face: Literata
+(SIL OFL, designed for long reading on screens), semibold, falling back to
+Charis SIL, Noto Serif and Georgia. Both fonts still have to be packaged
+with kosurf, since the Kobo has none of them outside Nickel.
+
+The one place letters are spaced capitals is a small set of labels in the
+library (the masthead, "Continue reading" and the section names), the way a
+book sets its running heads. Nothing that can be tapped uses them.
 
 ### Layout
 
@@ -187,13 +201,27 @@ portrait                          landscape
 
 ### Signature
 
-The library is the one place where kosurf has a voice. It is a contents page
-of saved pages, newest first: titles set large in bold, the day each was
-saved ("Today", "Yesterday", "10 December"), and how far you have read, shown
-as a 2 px rule that fills to the right. A page read to the end says
-"Finished" instead, because a full-width rule would merge with the divider
-below it. Everything else stays
-quiet (`design-principles.md › Simplicity`: include just what's necessary).
+The library is the one place where kosurf has a voice, and it speaks as a
+book does: a contents page, with the page you are reading set apart above it.
+
+- **Continue reading.** The newest page you have started and not finished,
+  its title in Literata at 64 px, with an 8 px progress bar (black on the
+  `#AAAAAA` track) and the share read ("42% read"). A red bookmark ribbon
+  hangs from the masthead rule over it: the only colour kosurf draws. One tap
+  carries on where you stopped.
+- **Contents.** Every other page, title in Literata at 40 px, then dot leaders
+  running to the right edge, where a book prints the page number. Here that
+  place says how far you have read: "New", "8%", or "Done" in grey. The dots
+  are 4 px squares, so every pixel is black or white.
+- **Sections that say something true.** Pages are grouped by when they were
+  saved: This week, This month, Earlier. Each row also gives the day it was
+  saved.
+- **A colophon** at the foot says which folder the pages come from.
+- **Nothing saved yet** is set like a chapter opening: "Nothing on the shelf
+  yet", then where to copy pages.
+
+Everything else stays quiet (`design-principles.md › Simplicity`: include
+just what's necessary).
 
 ### Words
 
