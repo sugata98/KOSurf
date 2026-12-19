@@ -1,18 +1,11 @@
 // kosurf toolbar. Copyright (C) 2026 Sugata Roy. GPL-3.0-or-later.
 //
-// Sends commands to the shell through the document title
-// ("kosurf:<n>:<command>[:<argument>]") and reads the shell's state from the
-// URL fragment. See chromium/shell/toolbar.h.
+// Sends commands to the shell with kosurfSend (bridge.js) and reads the
+// shell's state from the URL fragment. See chromium/shell/toolbar.h.
 'use strict';
 
-let sequence = Date.now();
+const send = window.kosurfSend;
 let state = {};
-
-function send(command, argument) {
-  sequence += 1;
-  document.title = 'kosurf:' + sequence + ':' + command +
-      (argument === undefined ? '' : ':' + argument);
-}
 
 // Where a page comes from, in words a reader recognises.
 function where(url) {
@@ -82,49 +75,10 @@ document.getElementById('go').addEventListener('submit', (event) => {
   if (url) send('go', url);
 });
 
-// The on-screen keyboard. The Kobo offers none to other programs, so the
-// toolbar draws its own. Keys type into the address field at the caret.
+// The address field types with kosurf's keyboard (keyboard.js): the Kobo
+// offers none to other programs.
 const address = document.getElementById('address');
 const keyboard = document.getElementById('keyboard');
-let shift = false;
-
-const ROWS = [
-  '1234567890'.split(''),
-  'qwertyuiop'.split(''),
-  'asdfghjkl-'.split(''),
-  [{key: 'shift', label: 'Shift', cls: 'label'}, ...'zxcvbnm'.split(''),
-   {key: 'delete', label: 'Delete', cls: 'wide label'}],
-  [{key: 'hide', label: 'Hide', cls: 'label'}, {key: '.com', cls: 'wide label'},
-   '/', '.', {key: ' ', label: 'Space', cls: 'space label'},
-   {key: 'open', label: 'Open', cls: 'wide label open'}],
-];
-
-function buildKeyboard() {
-  for (const row of ROWS) {
-    for (const spec of row) {
-      const k = typeof spec === 'string' ? {key: spec} : spec;
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.dataset.key = k.key;
-      button.textContent = k.label || k.key;
-      if (k.cls) button.className = k.cls;
-      if (k.key === 'shift') button.setAttribute('aria-pressed', 'false');
-      keyboard.append(button);
-    }
-  }
-}
-
-function setShift(on) {
-  shift = on;
-  const button = keyboard.querySelector('[data-key=shift]');
-  button.classList.toggle('on', on);
-  button.setAttribute('aria-pressed', String(on));
-  for (const b of keyboard.querySelectorAll('button')) {
-    if (b.dataset.key.length === 1 && /[a-z]/.test(b.dataset.key)) {
-      b.textContent = on ? b.dataset.key.toUpperCase() : b.dataset.key;
-    }
-  }
-}
 
 function insert(text) {
   const start = address.selectionStart ?? address.value.length;
@@ -141,34 +95,26 @@ function erase() {
   address.setSelectionRange(start, start);
 }
 
+const addressKeys = kosurfKeyboard(keyboard, [...KOSURF_KEY_ROWS,
+  [{key: 'hide', label: 'Hide', cls: 'label'}, {key: '.com', cls: 'wide label'},
+   '/', '.', {key: ' ', label: 'Space', cls: 'space label'},
+   {key: 'open', label: 'Open', cls: 'wide label open'}]],
+  (key, text) => {
+    if (key === 'char') insert(text);
+    else if (key === 'delete') erase();
+    else if (key === 'hide') showKeyboard(false);
+    else if (key === 'open') document.getElementById('go').requestSubmit();
+  });
+
 function showKeyboard(show) {
   keyboard.hidden = !show;
   document.body.classList.toggle('typing', show);
   if (!show) {
-    setShift(false);
+    addressKeys.reset();
     address.blur();
   }
 }
 
-function press(key) {
-  switch (key) {
-    case 'shift': setShift(!shift); return;
-    case 'delete': erase(); return;
-    case 'hide': showKeyboard(false); return;
-    case 'open': document.getElementById('go').requestSubmit(); return;
-  }
-  insert(shift && key.length === 1 ? key.toUpperCase() : key);
-  if (shift) setShift(false);  // Shift lasts one letter, as on a phone.
-}
-
-buildKeyboard();
-// Keep the caret in the field: a key must not take focus from it.
-keyboard.addEventListener('pointerdown', (event) => event.preventDefault());
-keyboard.addEventListener('mousedown', (event) => event.preventDefault());
-keyboard.addEventListener('click', (event) => {
-  const button = event.target.closest('button');
-  if (button) press(button.dataset.key);
-});
 address.addEventListener('focus', () => showKeyboard(true));
 address.addEventListener('pointerdown', () => showKeyboard(true));
 

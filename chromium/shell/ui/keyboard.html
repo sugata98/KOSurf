@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<!-- kosurf keyboard for web pages. Copyright (C) 2026 Sugata Roy.
+     GPL-3.0-or-later. The shell shows this along the bottom of the panel
+     while a text field on the page has focus, and types each key into it. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>kosurf keyboard</title>
+<link rel="stylesheet" href="kosurf.css">
+<style>
+  html, body { height: 100%; overflow: hidden; }
+  body { border-top: var(--line) solid var(--ink); }
+  .keyboard { padding: 16px var(--margin); }
+</style>
+</head>
+<body>
+  <div class="keyboard" id="keyboard" role="group" aria-label="Keyboard"></div>
+  <script src="bridge.js"></script>
+  <script src="keyboard.js"></script>
+  <script>
+    'use strict';
+    const rows = [...KOSURF_KEY_ROWS,
+      [{key: 'hide', label: 'Hide', cls: 'label'}, '@', ',', '.',
+       {key: ' ', label: 'Space', cls: 'space label'}, '?',
+       {key: 'enter', label: 'Enter', cls: 'wide label open'}]];
+    const kb = kosurfKeyboard(document.getElementById('keyboard'), rows,
+        (key, text) => key === 'char' ? kosurfSend('key', text) : kosurfSend(key));
+    // The shell reloads the fragment each time the keyboard comes back.
+    window.addEventListener('hashchange', () => kb.reset());
+  </script>
+</body>
+</html>

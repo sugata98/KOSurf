@@ -44,6 +44,7 @@ constexpr char kTurnPage[] = R"JS((function(d) {
 KosurfWindow::KosurfWindow() = default;
 
 KosurfWindow::~KosurfWindow() {
+  page_keyboard_.reset();
   page_keys_.reset();
   toolbar_.reset();
   if (container_)
@@ -93,6 +94,10 @@ void KosurfWindow::SetContents(content::Shell* shell) {
         shell->web_contents()->GetBrowserContext(), this);
     container_->AddChild(toolbar_->native_view());
     toolbar_->native_view()->Show();
+    page_keyboard_ = std::make_unique<PageKeyboard>(
+        platform_->host(), shell->web_contents()->GetBrowserContext(), this);
+    container_->AddChild(page_keyboard_->native_view());
+    page_keyboard_->native_view()->Hide();
   }
 
   for (content::Shell* other : shells_) {
@@ -176,10 +181,34 @@ void KosurfWindow::Layout() {
       bar->Show();
     }
   }
+  // The page keyboard sits along the bottom while a field on the page has
+  // focus; the page shrinks to make room. The menu covers it.
+  int bottom = area.height();
+  if (page_keyboard_) {
+    aura::Window* keys = page_keyboard_->native_view();
+    if (page_keyboard_->visible() && !menu_open_) {
+      const int height = std::min(PageKeyboard::kHeight, area.height() - top);
+      bottom = area.height() - height;
+      keys->SetBounds(gfx::Rect(0, bottom, area.width(), height));
+      keys->Show();
+    } else {
+      keys->Hide();
+    }
+  }
   if (content::WebContents* contents = active_contents()) {
     contents->GetNativeView()->SetBounds(
-        gfx::Rect(0, top, area.width(), area.height() - top));
+        gfx::Rect(0, top, area.width(), bottom - top));
   }
+}
+
+void KosurfWindow::OnPageKeyboardVisibilityChanged(bool visible) {
+  Layout();
+  if (!visible)
+    RequestCleanRefresh(/*full=*/false);  // Leave no ghost of the keys.
+}
+
+content::WebContents* KosurfWindow::PageForKeyboard() {
+  return active_contents();
 }
 
 void KosurfWindow::UpdateToolbar() {
@@ -208,6 +237,9 @@ void KosurfWindow::SetMenuOpen(bool open) {
 }
 
 void KosurfWindow::SetFullscreen(bool fullscreen) {
+  // Full screen is for reading; it never hides a keyboard in use.
+  if (fullscreen && page_keyboard_ && page_keyboard_->visible())
+    page_keyboard_->Dismiss();
   if (fullscreen_ == fullscreen)
     return;
   fullscreen_ = fullscreen;

@@ -60,10 +60,16 @@ FBInk's documentation and KOReader's documentation.
    - Planned: reading position saved per URL and restored on reopen, which
      also feeds the library's progress rule.
    - The Kobo's keyboard belongs to Nickel and is not offered to other
-     programs, and Chromium's own is ChromeOS-only, so the toolbar page draws
-     its own keyboard for the address field. Typing into fields on web pages
-     still needs it: the shell would have to show it when a page's text
-     field takes focus. That is not built yet.
+     programs, and Chromium's own is ChromeOS-only, so kosurf draws its own
+     (`ui/keyboard.js`, one component in two layouts). The address field
+     uses it inside the toolbar page. For web pages, `PageKeyboard` watches
+     the input method: when a text field on the page takes focus, a second
+     small page (`ui/keyboard.html`) appears along the bottom and the page
+     shrinks above it, with the field scrolled into view. Each key becomes a
+     real key press sent through the input method, so pages see keydown,
+     input and keyup as from a hardware keyboard. Tapping a key never moves
+     focus from the field, because in this shell focus moves only when
+     kosurf moves it.
 4. **`chromium/patches`** — only what the Kobo kernel needs (for example
    allocator behaviour on kernels lacking some `madvise` flags). Each patch is a
    minimal, documented change to a Chromium file.
@@ -163,6 +169,13 @@ portrait                          landscape
   tall), digits, letters, `-`, `/`, `.`, ".com", Space, Delete, and a black
   Open key, the one filled control on the screen. Shift lasts one letter.
   Hide puts the keyboard away. A key never takes focus from the field.
+- On a web page, the keyboard appears along the bottom whenever a text field
+  has focus and goes away when focus leaves it (after a quarter of a second,
+  so moving between fields does not flash it). Its last row is Hide, `@`,
+  `,`, `.`, Space, `?` and a black Enter. Hide takes focus off the field, so
+  tapping the field brings the keyboard back. The menu covers it, full
+  screen puts it away, and a clean refresh follows so no ghost of the keys
+  stays.
 - Loading thickens the rule under the toolbar from 2 px to 6 px: one refresh
   when loading starts and one when it ends, never an animation.
 - Full screen hides the toolbar. A tap in the top 15% of the page brings it

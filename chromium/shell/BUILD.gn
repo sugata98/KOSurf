@@ -19,6 +19,8 @@ source_set("shell") {
     "kosurf_window.h",
     "library.cc",
     "library.h",
+    "page_keyboard.cc",
+    "page_keyboard.h",
     "page_keys.cc",
     "page_keys.h",
     "toolbar.cc",
@@ -35,6 +37,7 @@ source_set("shell") {
     "//content/shell:pak",
     "//net",
     "//ui/aura",
+    "//ui/base/ime",
     "//ui/events",
     "//ui/gfx/geometry",
     "//ui/ozone/platform/kosurf",
@@ -65,6 +68,9 @@ test("kosurf_shell_unittests") {
 # The pages kosurf draws itself, next to the executable in ui/.
 copy("ui") {
   sources = [
+    "ui/bridge.js",
+    "ui/keyboard.html",
+    "ui/keyboard.js",
     "ui/kosurf.css",
     "ui/library.html",
     "ui/library.js",

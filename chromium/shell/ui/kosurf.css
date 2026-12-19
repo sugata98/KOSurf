@@ -72,3 +72,26 @@ svg.icon {
   stroke-linejoin: miter;
   vertical-align: middle;
 }
+
+/* The keyboard (keyboard.js): ten columns across the panel, keys at least
+   96 px. Used by the address field in toolbar.html, where it replaces the
+   menu list, and by keyboard.html for text fields on web pages. */
+.keyboard {
+  display: grid;
+  grid-template-columns: repeat(10, 1fr);
+  gap: 8px;
+  padding: 24px 0 0;
+}
+.keyboard[hidden] { display: none; }
+.keyboard button {
+  min-width: 0;
+  min-height: var(--target);
+  border: var(--line) solid var(--ink);
+  font-size: 40px;
+}
+.keyboard button.wide { grid-column: span 2; }
+.keyboard button.space { grid-column: span 3; }
+.keyboard button.label { font-size: 30px; }
+.keyboard button.open { font-weight: 700; background: var(--ink); color: var(--paper); }
+.keyboard button.open:active { background: var(--paper); color: var(--ink); }
+.keyboard button.on { outline: 6px solid var(--ink); outline-offset: -12px; }
