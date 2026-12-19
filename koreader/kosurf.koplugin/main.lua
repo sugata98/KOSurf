@@ -1,10 +1,10 @@
 -- Copyright (C) 2026 Sugata Roy
 -- SPDX-License-Identifier: GPL-3.0-or-later
 --
--- kosurf in KOReader's Tools menu. KOReader hands kosurf the screen and the
--- buttons, waits while you browse, and takes them back when kosurf closes.
--- The power button closes kosurf too: the Kobo then sleeps as usual and
--- kosurf reopens on the same page when it wakes.
+-- KOSurf in KOReader's Tools menu. KOReader hands KOSurf the screen and the
+-- buttons, waits while you browse, and takes them back when KOSurf closes.
+-- The power button closes KOSurf too: the Kobo then sleeps as usual and
+-- KOSurf reopens on the same page when it wakes.
 
 local Device = require("device")
 local InfoMessage = require("ui/widget/infomessage")
@@ -44,7 +44,7 @@ end
 
 function Kosurf:addToMainMenu(menu_items)
     menu_items.kosurf = {
-        text = _("kosurf"),
+        text = _("KOSurf"),
         sorting_hint = "tools",
         sub_item_table = {
             {
@@ -78,7 +78,7 @@ function Kosurf:addToMainMenu(menu_items)
                 separator = true,
             },
             {
-                text = _("Turn off Wi-Fi when kosurf closes"),
+                text = _("Turn off Wi-Fi when KOSurf closes"),
                 checked_func = function() return self.settings.wifi_off_after == true end,
                 callback = function()
                     self.settings.wifi_off_after = not self.settings.wifi_off_after
@@ -127,12 +127,12 @@ function Kosurf:askForAddress(menu)
     dialog:onShowKeyboard()
 end
 
--- Opens kosurf, on `url` or on the library. Web addresses wait for Wi-Fi;
+-- Opens KOSurf, on `url` or on the library. Web addresses wait for Wi-Fi;
 -- the library opens at once, as saved pages read without a connection.
 function Kosurf:open(url)
     if not self:isInstalled() then
         UIManager:show(InfoMessage:new{
-            text = T(_("kosurf isn't installed. Copy it to %1 on the Kobo."), self:dir()),
+            text = T(_("KOSurf isn't installed. Copy it to %1 on the Kobo."), self:dir()),
         })
         return
     end
@@ -144,22 +144,22 @@ function Kosurf:open(url)
 end
 
 function Kosurf:run(url)
-    local opening = InfoMessage:new{ text = _("Opening kosurf…") }
+    local opening = InfoMessage:new{ text = _("Opening KOSurf…") }
     UIManager:show(opening)
     UIManager:forceRePaint()
 
     local released, why = Launcher.release_input(Device.input, Device)
     if not released then
         UIManager:close(opening)
-        logger.warn("kosurf: cannot hand over input:", why)
+        logger.warn("KOSurf: cannot hand over input:", why)
         UIManager:show(InfoMessage:new{
-            text = _("This version of KOReader can't hand the touchscreen to kosurf."),
+            text = _("This version of KOReader can't hand the touchscreen to KOSurf."),
         })
         return
     end
 
     local command = Launcher.command(self:dir(), url, Device.screen:getRotationMode(), Device)
-    logger.info("kosurf: opening", url and "page" or "library")
+    logger.info("KOSurf: opening", url and "page" or "library")
     local code = Launcher.exit_code(os.execute(command))
     local failed = Launcher.reacquire_input(Device.input, Device, released)
 
@@ -167,7 +167,7 @@ function Kosurf:run(url)
     UIManager:setDirty("all", "full")
 
     if #failed > 0 then
-        logger.err("kosurf: could not reopen", table.concat(failed, ", "))
+        logger.err("KOSurf: could not reopen", table.concat(failed, ", "))
         UIManager:show(InfoMessage:new{
             text = _("KOReader couldn't take the touchscreen back. Restarting it."),
             timeout = 3,
@@ -192,7 +192,7 @@ function Kosurf:run(url)
 
     if not note.reason and code ~= 0 then
         UIManager:show(InfoMessage:new{
-            text = T(_("kosurf closed unexpectedly (%1). Its log is in %2."),
+            text = T(_("KOSurf closed unexpectedly (%1). Its log is in %2."),
                      code, self:dir() .. "/data/kosurf.log"),
         })
     end

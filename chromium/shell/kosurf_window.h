@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Sugata Roy
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// kosurf's window: one full-panel host holding the toolbar on top and the
+// KOSurf's window: one full-panel host holding the toolbar on top and the
 // page being read below. Replaces content_shell's own window code, so every
 // virtual of ShellPlatformDelegate that depends on it is overridden here.
 

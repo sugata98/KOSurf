@@ -1,8 +1,8 @@
-# kosurf design
+# KOSurf design
 
 ## Provenance rule
 
-kosurf is written from scratch. Code in this repository is written against
+KOSurf is written from scratch. Code in this repository is written against
 Chromium's own interfaces (the Ozone platform API, `content/shell`, `//ui/views`),
 FBInk's public header, the Linux framebuffer and evdev interfaces, and
 KOReader's plugin API. Code from other e-reader browser projects is not copied,
@@ -38,7 +38,7 @@ FBInk's documentation and KOReader's documentation.
      partial updates or on demand. Colour-aware waveform choice on Kaleido.
 3. **`chromium/shell` — reader shell**
    - Built on Chromium's `content_shell` without changing it. Small
-     subclasses of its startup classes put kosurf's own window in place of
+     subclasses of its startup classes put KOSurf's own window in place of
      content_shell's. `apply-chromium.sh` copies `chromium/shell` to
      `src/kosurf/shell`. Because `content_shell_lib` is test-only in GN,
      the `kosurf` executable is marked test-only too; this changes nothing
@@ -48,7 +48,7 @@ FBInk's documentation and KOReader's documentation.
      toolbar sends commands by setting its document title to
      `kosurf:<n>:<command>[:<argument>]`, where `<n>` changes with every
      request. The shell sends the page title, address and
-     loading state to the toolbar in its URL fragment. Everything kosurf
+     loading state to the toolbar in its URL fragment. Everything KOSurf
      draws itself is HTML and CSS, so it follows Interface design exactly.
    - One toolbar with navigation, address, reading controls and a More menu
      for everything else. See Interface design below.
@@ -56,22 +56,22 @@ FBInk's documentation and KOReader's documentation.
    - Physical page buttons scroll by one viewport minus an overlap.
    - Library page listing local HTML files under `/mnt/onboard/kosurf/`
      (or `--kosurf-library`), newest first. With no URL on the command line,
-     kosurf opens here.
+     KOSurf opens here.
    - Reading position is saved per page (URL without its fragment) in
-     `positions.json` in kosurf's data folder (`--kosurf-data`, by default
+     `positions.json` in KOSurf's data folder (`--kosurf-data`, by default
      `data/` next to the executable), written atomically two seconds after
      a change; the 1,000 most recently read pages are kept. A page is
      measured, in an isolated script world, after a page turn or a touch
      scroll once things are quiet for 1.5 s, when you leave it, when the
-     menu opens and before kosurf closes. What is kept is the element that
+     menu opens and before KOSurf closes. What is kept is the element that
      scrolls (the page, or the box under the middle of the screen, as many
      generated pages scroll inside a box), how far it is scrolled, and the
-     share of the page seen so far. On reopening, kosurf scrolls back as far
+     share of the page seen so far. On reopening, KOSurf scrolls back as far
      as the page allows and keeps going for about three seconds while the
      page builds itself, stopping as soon as you scroll. The share seen
      feeds the library's progress.
    - The Kobo's keyboard belongs to Nickel and is not offered to other
-     programs, and Chromium's own is ChromeOS-only, so kosurf draws its own
+     programs, and Chromium's own is ChromeOS-only, so KOSurf draws its own
      (`ui/keyboard.js`, one component in two layouts). The address field
      uses it inside the toolbar page. For web pages, `PageKeyboard` watches
      the input method: when a text field on the page takes focus, a second
@@ -80,7 +80,7 @@ FBInk's documentation and KOReader's documentation.
      real key press sent through the input method, so pages see keydown,
      input and keyup as from a hardware keyboard. Tapping a key never moves
      focus from the field, because in this shell focus moves only when
-     kosurf moves it.
+     KOSurf moves it.
 4. **`chromium/patches`** — only what the Kobo kernel needs (for example
    allocator behaviour on kernels lacking some `madvise` flags). Each patch is a
    minimal, documented change to a Chromium file.
@@ -94,19 +94,19 @@ FBInk's documentation and KOReader's documentation.
 6. **`koreader/kosurf.koplugin`** — Tools › kosurf: Library, Continue on
    (the last site read) and Open an address, with KOReader's own keyboard.
    Web addresses wait for Wi-Fi through KOReader's network manager; an
-   option turns Wi-Fi off again when kosurf closes. The plugin closes the
+   option turns Wi-Fi off again when KOSurf closes. The plugin closes the
    input devices KOReader has grabbed (not its internal event source), runs
    `kobo/kosurf.sh` with KOReader's rotation and waits, then reopens them
-   (restarting KOReader if it cannot) and redraws in full. kosurf's power
-   button and Close kosurf leave `data/handoff` (`reason=sleep|exit`,
+   (restarting KOReader if it cannot) and redraws in full. KOSurf's power
+   button and Close KOSurf leave `data/handoff` (`reason=sleep|exit`,
    `url=`); on sleep the plugin suspends the Kobo the usual way and reopens
-   kosurf on the same page on waking. Details in `kobo/README.md`. Refresh
+   KOSurf on the same page on waking. Details in `kobo/README.md`. Refresh
    preferences are still set through `KOSURF_EINK_*` in the environment;
    a settings screen is to come.
 
 ## Interface design
 
-Applies to everything kosurf draws itself: the toolbar, address field, library,
+Applies to everything KOSurf draws itself: the toolbar, address field, library,
 settings and messages. Pages from the web are shown as their authors made them.
 The principles come from Apple's Human Interface Guidelines and studio
 practice, adapted for a reflective, slow-refreshing panel. Citations name the
@@ -114,7 +114,7 @@ HIG page and heading; anything not cited is our own judgment.
 
 ### What the screen is for
 
-kosurf is for reading pages, not browsing the web. The chrome is a margin
+KOSurf is for reading pages, not browsing the web. The chrome is a margin
 around the page, like the margin of a book: present when you reach for it,
 silent otherwise (`toolbars.md › Best practices`: hide toolbars for a
 distraction-free experience, with a reliable way back).
@@ -152,7 +152,7 @@ distraction-free experience, with a reliable way back).
 
 Apple's point is about 1/163 inch. Converted to the Libra Colour's pixels:
 
-| Item | Apple guidance | kosurf |
+| Item | Apple guidance | KOSurf |
 | --- | --- | --- |
 | Control, default | 44 x 44 pt (`accessibility.md › Mobility`) | 96 x 96 px (8 mm) |
 | Control, minimum | 28 x 28 pt | 64 x 64 px |
@@ -171,7 +171,7 @@ Sentence case everywhere.
 The library's titles are content, so they are set in a book face: Literata
 (SIL OFL, designed for long reading on screens), semibold, falling back to
 Charis SIL, Noto Serif and Georgia. Both fonts still have to be packaged
-with kosurf, since the Kobo has none of them outside Nickel.
+with KOSurf, since the Kobo has none of them outside Nickel.
 
 The one place letters are spaced capitals is a small set of labels in the
 library (the masthead, "Continue reading" and the section names), the way a
@@ -196,7 +196,7 @@ portrait                          landscape
   Full screen and Library remain available in More; Article mode stays.
   Tap the address to edit it directly.
 - Article mode (▤) is lit, a white tile with an ink icon, while it is on,
-  so its state shows without opening anything. It is dimmed on kosurf's own
+  so its state shows without opening anything. It is dimmed on KOSurf's own
   pages, where it does not apply.
 - The fixed strip uses #111 with white icons. The rounded field uses #333
   with the host in white and the path in #CCC. The path truncates first.
@@ -204,20 +204,20 @@ portrait                          landscape
 - The menu covers the page, so nothing behind it needs a refresh. It holds the
   page title, an "Open an address" field, then Reload page
   (Stop loading while loading), Library, Full screen, Screen orientation,
-  Clear ghosting and, set apart below, Close kosurf. Closing the menu
+  Clear ghosting and, set apart below, Close KOSurf. Closing the menu
   triggers a clean refresh so no ghost of it stays.
 - Screen orientation shows the current choice and opens a popover under its
   row: Auto-rotate (turns with the Kobo), Portrait, Landscape, with a check
   on the current one. The popover is drawn in ink only: a 3 px border, a hard
   8 px offset shadow and a pointer at the row's value, no blur. Choosing
   closes the menu and turns the page. The choice is kept in
-  `data/orientation`. kosurf reads the tilt sensor itself (EV_MSC/MSC_RAW,
+  `data/orientation`. KOSurf reads the tilt sensor itself (EV_MSC/MSC_RAW,
   values 0x17-0x1a, which Chromium's evdev code ignores) and waits 400 ms
   for it to settle, as each turn costs a full flash. Portrait and Landscape
   still follow the device upside down, so text stays upright, but never
-  switch between the two. Until the sensor reports, kosurf keeps the
+  switch between the two. Until the sensor reports, KOSurf keeps the
   rotation KOReader passed at launch.
-- Tapping "Open an address" brings up kosurf's keyboard in place of the
+- Tapping "Open an address" brings up KOSurf's keyboard in place of the
   menu list: ten columns across the panel (keys about 110 px wide and 96 px
   tall), digits, letters, `-`, `/`, `.`, ".com", Space, Delete, and a black
   Open key, the one filled control on the screen. Shift lasts one letter.
@@ -257,7 +257,7 @@ better, and these are the differences that made it so:
 | Navigation | sticky row of chips | plain links in the flow |
 
 Article mode does the same to any page, in place, so the page's own
-scripts, fields and buttons keep working (`ui/article.js`, run in kosurf's
+scripts, fields and buttons keep working (`ui/article.js`, run in KOSurf's
 isolated world when the page's text is in, and again when it has loaded):
 
 - It finds the article, the deepest element holding 70% of the reading
@@ -279,13 +279,13 @@ saved page until it is turned off.
 
 ### Signature
 
-The library is the one place where kosurf has a voice, and it speaks as a
+The library is the one place where KOSurf has a voice, and it speaks as a
 book does: a contents page, with the page you are reading set apart above it.
 
 - **Continue reading.** The newest page you have started and not finished,
   its title in Literata at 64 px, with an 8 px progress bar (black on the
   `#AAAAAA` track) and the share read ("42% read"). A red bookmark ribbon
-  hangs from the masthead rule over it: the only colour kosurf draws. One tap
+  hangs from the masthead rule over it: the only colour KOSurf draws. One tap
   carries on where you stopped.
 - **Contents.** Every other page, title in Literata at 40 px, then dot leaders
   running to the right edge, where a book prints the page number. Here that

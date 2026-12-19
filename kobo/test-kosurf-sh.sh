@@ -2,7 +2,7 @@
 # Copyright (C) 2026 Sugata Roy
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# Runs kosurf.sh against a stand-in kosurf that records its arguments.
+# Runs kosurf.sh against a stand-in KOSurf that records its arguments.
 #   sh kobo/test-kosurf-sh.sh
 set -u
 here=$(cd "$(dirname "$0")" && pwd)

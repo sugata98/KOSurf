@@ -102,7 +102,7 @@ std::unique_ptr<ui::SurfaceOzoneCanvas>
 KosurfSurfaceFactory::CreateCanvasForWidget(gfx::AcceleratedWidget widget) {
   std::unique_ptr<Framebuffer> fb = Framebuffer::Open();
   if (!fb) {
-    LOG(ERROR) << "kosurf: no framebuffer; nothing will be shown.";
+    LOG(ERROR) << "KOSurf: no framebuffer; nothing will be shown.";
     return nullptr;
   }
   return std::make_unique<FramebufferCanvas>(std::move(fb));

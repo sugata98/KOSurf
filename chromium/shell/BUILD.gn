@@ -1,7 +1,7 @@
 # Copyright (C) 2026 Sugata Roy
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# The kosurf reader shell. Copied to //kosurf/shell by
+# The KOSurf reader shell. Copied to //kosurf/shell by
 # tools/apply-chromium.sh. Built on content_shell, which GN marks test-only,
 # so these targets are test-only too; that changes nothing at run time.
 
@@ -72,7 +72,7 @@ test("kosurf_shell_unittests") {
   ]
 }
 
-# The pages kosurf draws itself, next to the executable in ui/.
+# The pages KOSurf draws itself, next to the executable in ui/.
 copy("ui") {
   sources = [
     "ui/article.js",

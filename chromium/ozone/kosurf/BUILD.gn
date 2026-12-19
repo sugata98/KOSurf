@@ -1,7 +1,7 @@
 # Copyright (C) 2026 Sugata Roy
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# The kosurf Ozone platform. Copied to //ui/ozone/platform/kosurf by
+# The KOSurf Ozone platform. Copied to //ui/ozone/platform/kosurf by
 # tools/apply-chromium.sh and registered through ozone_extra.gni.
 
 import("//testing/test.gni")

@@ -3,6 +3,6 @@
 local _ = require("gettext")
 return {
     name = "kosurf",
-    fullname = _("kosurf"),
-    description = _([[Opens web pages and your saved pages in kosurf, a browser made for this screen.]]),
+    fullname = _("KOSurf"),
+    description = _([[Opens web pages and your saved pages in KOSurf, a browser made for this screen.]]),
 }

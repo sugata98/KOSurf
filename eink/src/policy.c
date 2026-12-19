@@ -1,4 +1,4 @@
-/* kosurf E Ink refresh policy.
+/* KOSurf E Ink refresh policy.
  *
  * Copyright (C) 2026 Sugata Roy
  * SPDX-License-Identifier: GPL-3.0-or-later

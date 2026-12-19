@@ -1,4 +1,4 @@
-// kosurf library. Copyright (C) 2026 Sugata Roy. GPL-3.0-or-later.
+// KOSurf library. Copyright (C) 2026 Sugata Roy. GPL-3.0-or-later.
 //
 // Shows window.KOSURF_LIBRARY, written by the shell (chromium/shell/library.cc)
 // into library-data.js each time the library opens: the page you are partway

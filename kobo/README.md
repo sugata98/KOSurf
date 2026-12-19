@@ -1,17 +1,17 @@
-# kosurf on a Kobo
+# KOSurf on a Kobo
 
 ## Where things go
 
 | On the Kobo | What it is |
 | --- | --- |
-| `.adds/kosurf/` | kosurf itself: `kosurf`, `kosurf.sh`, `ui/`, Chromium's `.pak` and `.dat` files, `libkosurf-eink.so`, `lib/`, `fonts/` |
-| `.adds/kosurf/data/` | What kosurf writes: `positions.json`, `profile/` (cookies, cache), `kosurf.log`, `handoff` |
+| `.adds/kosurf/` | KOSurf itself: `kosurf`, `kosurf.sh`, `ui/`, Chromium's `.pak` and `.dat` files, `libkosurf-eink.so`, `lib/`, `fonts/` |
+| `.adds/kosurf/data/` | What KOSurf writes: `positions.json`, `profile/` (cookies, cache), `kosurf.log`, `handoff` |
 | `.adds/koreader/plugins/kosurf.koplugin/` | The KOReader plugin |
 | `kosurf/` | Pages you save to read in kosurf: the library |
 
-## Starting kosurf
+## Starting KOSurf
 
-From KOReader: **Tools › kosurf** offers Library, Continue on (the last
+From KOReader: **Tools › KOSurf** offers Library, Continue on (the last
 site you read), and Open an address. Web addresses turn Wi-Fi on first, as
 KOReader does for its own network features; the library opens without it.
 
@@ -23,9 +23,9 @@ alone.
 `kosurf.sh [address]` can also be run by hand over SSH, with nothing else
 using the screen. See the top of the script for the settings it reads.
 
-## When kosurf closes
+## When KOSurf closes
 
-kosurf leaves a note in `data/handoff`:
+KOSurf leaves a note in `data/handoff`:
 
 ```
 reason=sleep        the power button was pressed
@@ -34,9 +34,9 @@ url=https://...     the page you were on (only web pages and saved files)
 ```
 
 On `sleep` the plugin puts the Kobo to sleep as KOReader normally would,
-and reopens kosurf on the same page when it wakes; the reading position
+and reopens KOSurf on the same page when it wakes; the reading position
 brings you back to where you were. On `exit` it remembers the page for
-**Continue on**. With no note and a non-zero exit, kosurf stopped
+**Continue on**. With no note and a non-zero exit, KOSurf stopped
 unexpectedly and the plugin says where the log is.
 
 ## Tests
@@ -65,13 +65,13 @@ bash tools/package-kobo.sh /path/to/out/kosurf /path/to/libkosurf-eink.so /path/
 
 For a fresh installation, copy the contents of the staging folder,
 including `.adds`, to the Kobo's USB volume. Place trusted HTML files in
-`kosurf/`. Safely eject, unplug and restart KOReader. Choose Tools → kosurf
-→ Library. To return, tap More → Close kosurf. In full screen, tap the top
+`kosurf/`. Safely eject, unplug and restart KOReader. Choose Tools → KOSurf
+→ Library. To return, tap More → Close KOSurf. In full screen, tap the top
 edge to bring back the toolbar. The browser runs without a sandbox. Keep
 test sessions offline and avoid account logins.
 
 If launch fails, keep `.adds/kosurf/data/kosurf.log` and the previous
-`kosurf.old.log`. To uninstall, exit kosurf, then remove only
+`kosurf.old.log`. To uninstall, exit KOSurf, then remove only
 `.adds/koreader/plugins/kosurf.koplugin` and `.adds/kosurf` after backing
 up any reading progress under `.adds/kosurf/data`. The top-level
 `kosurf/` folder contains your articles and can be kept.

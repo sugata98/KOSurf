@@ -2,12 +2,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // The keyboard for text fields on web pages. The Kobo offers its keyboard
-// only inside Nickel and Chromium's is ChromeOS-only, so kosurf shows its
+// only inside Nickel and Chromium's is ChromeOS-only, so KOSurf shows its
 // own (ui/keyboard.html) along the bottom of the panel whenever a field on
 // the page has focus, and types each key into it as a real key press.
 //
 // Tapping the keyboard never takes focus from the page: in this shell,
-// focus moves only when kosurf moves it, so the field keeps its caret.
+// focus moves only when KOSurf moves it, so the field keeps its caret.
 
 #ifndef KOSURF_SHELL_PAGE_KEYBOARD_H_
 #define KOSURF_SHELL_PAGE_KEYBOARD_H_

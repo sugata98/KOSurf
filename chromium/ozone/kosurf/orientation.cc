@@ -89,7 +89,7 @@ class Sensor : public base::MessagePumpForUI::FdWatcher {
       if (base::CurrentUIThread::Get()->WatchFileDescriptor(
               watch->fd.get(), /*persistent=*/true,
               base::MessagePumpForUI::WATCH_READ, &watch->controller, this)) {
-        VLOG(1) << "kosurf: tilt sensor on " << path.value();
+        VLOG(1) << "KOSurf: tilt sensor on " << path.value();
         watches_.push_back(std::move(watch));
       }
     }
@@ -177,7 +177,7 @@ void StartOrientationSensor() {
 }
 
 std::optional<Rotation> RotationFromSensor(int raw) {
-  // kosurf's rotation turns the page against the device: when the Kobo is
+  // KOSurf's rotation turns the page against the device: when the Kobo is
   // turned to landscape right, the page must turn the other way to stay
   // upright. Checked on a Libra Colour.
   switch (raw) {

@@ -26,7 +26,7 @@ class Library {
     double progress = -1;  // Share read, 0 to 1; -1 if never opened.
   };
 
-  // Folder holding the pages kosurf draws itself (toolbar, library).
+  // Folder holding the pages KOSurf draws itself (toolbar, library).
   static base::FilePath UiDir();
   static base::FilePath Folder();
 

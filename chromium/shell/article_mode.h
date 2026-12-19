@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // Article mode: while it is on, every web page and saved page is set in
-// kosurf's reading format (ui/article.js) as soon as its text is in, and
+// KOSurf's reading format (ui/article.js) as soon as its text is in, and
 // set back when it is turned off. The choice is kept in data/article-mode.
 
 #ifndef KOSURF_SHELL_ARTICLE_MODE_H_

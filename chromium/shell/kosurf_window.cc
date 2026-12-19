@@ -342,11 +342,11 @@ void ReaderWindow::HandBack(const std::string& reason, const GURL& url) {
             if (!positions_file.empty() &&
                 !base::ImportantFileWriter::WriteFileAtomically(
                     positions_file, positions)) {
-              LOG(ERROR) << "kosurf: cannot write reading positions";
+              LOG(ERROR) << "KOSurf: cannot write reading positions";
             }
             if (!base::ImportantFileWriter::WriteFileAtomically(
                     dir.Append("handoff"), note)) {
-              LOG(ERROR) << "kosurf: cannot write the handoff note";
+              LOG(ERROR) << "KOSurf: cannot write the handoff note";
             }
           },
           note, positions_file, positions),
@@ -354,13 +354,13 @@ void ReaderWindow::HandBack(const std::string& reason, const GURL& url) {
 }
 
 // Leaves without Chromium's full teardown, the way Chrome's own fast
-// shutdown does: everything kosurf keeps is already written, cookies are
+// shutdown does: everything KOSurf keeps is already written, cookies are
 // flushed first, and page processes end when the browser goes. The full
 // teardown is slow on the Kobo and could stop on a compositor check
 // (FrameSinkManagerImpl's sink_map_.empty()) after a long session.
 void ReaderWindow::Leave() {
   auto [done, on_timeout] = base::SplitOnceCallback(base::BindOnce([] {
-    LOG(INFO) << "kosurf: closing";
+    LOG(INFO) << "KOSurf: closing";
     fflush(nullptr);
     base::Process::TerminateCurrentProcessImmediately(0);
   }));
@@ -402,7 +402,7 @@ void ReaderWindow::StartCommandScript() {
                const std::string& argument) {
               if (!window)
                 return;
-              LOG(INFO) << "kosurf: test command " << command << " "
+              LOG(INFO) << "KOSurf: test command " << command << " "
                         << argument;
               window->OnToolbarCommand(command, argument);
             },

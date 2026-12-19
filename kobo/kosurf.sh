@@ -2,12 +2,12 @@
 # Copyright (C) 2026 Sugata Roy
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# Starts kosurf on a Kobo and waits for it to close. Run by the KOReader
+# Starts KOSurf on a Kobo and waits for it to close. Run by the KOReader
 # plugin, which has already let go of the screen and the buttons.
 #
 #   kosurf.sh [address]
 #
-# With no address kosurf opens the library. When kosurf closes because the
+# With no address KOSurf opens the library. When KOSurf closes because the
 # power button was pressed it leaves data/handoff behind (reason=sleep, and
 # url= the page you were on) for the launcher to act on.
 #
@@ -27,7 +27,7 @@ case "${ROTATION}" in
 esac
 
 if [ ! -x "${KOSURF_DIR}/kosurf" ]; then
-  echo "kosurf: ${KOSURF_DIR}/kosurf is missing" >&2
+  echo "KOSurf: ${KOSURF_DIR}/kosurf is missing" >&2
   exit 127
 fi
 
@@ -48,7 +48,7 @@ unset LD_PRELOAD LD_LIBRARY_PATH
 export FONTCONFIG_FILE="${KOSURF_DIR}/fonts/fonts.conf"
 export TMPDIR="${DATA}/tmp"
 export HOME="${DATA}"
-# Fonts kosurf ships with, for its own pages and for the web.
+# Fonts KOSurf ships with, for its own pages and for the web.
 [ -d "${KOSURF_DIR}/fonts" ] && export FONTCONFIG_PATH="${KOSURF_DIR}/fonts"
 
 cd "${KOSURF_DIR}" || exit 1
