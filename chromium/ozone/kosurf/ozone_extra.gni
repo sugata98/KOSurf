@@ -1,0 +1,22 @@
+# Copyright (C) 2026 Sugata Roy
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Registers the kosurf Ozone platform with Chromium without changing any
+# Chromium file. Use it with these GN args:
+#
+#   ozone_extra_path = "//ui/ozone/platform/kosurf/ozone_extra.gni"
+#   ozone_auto_platforms = false
+#   ozone_platform = "kosurf"
+
+ozone_external_platforms = [ "kosurf" ]
+
+ozone_external_platform_deps = [ "//ui/ozone/platform/kosurf" ]
+
+ozone_external_platform_test_deps =
+    [ "//ui/ozone/platform/kosurf:kosurf_unittests" ]
+
+ozone_external_platform_integration_test_deps = []
+
+ozone_external_platform_ui_test_support_deps = []
+
+ozone_external_interactive_ui_tests_deps = []
