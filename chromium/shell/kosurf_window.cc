@@ -66,6 +66,8 @@ ReaderWindow::~ReaderWindow() {
   page_keyboard_.reset();
   page_keys_.reset();
   toolbar_.reset();
+  if (platform_)
+    platform_->host()->window()->RemoveObserver(this);
   if (container_)
     container_->RemoveObserver(this);
   container_.reset();
@@ -81,8 +83,12 @@ void ReaderWindow::Initialize(const gfx::Size& default_window_size) {
   container_->Init(ui::LAYER_NOT_DRAWN);
   container_->set_owned_by_parent(false);
   container_->AddObserver(this);
-  root->AddChild(container_.get());  // Sized to the root by its layout.
+  root->AddChild(container_.get());
+  container_->SetBounds(gfx::Rect(root->bounds().size()));
   container_->Show();
+  // content_shell's layout sizes the page area only once, so follow the
+  // root ourselves when the screen turns between portrait and landscape.
+  root->AddObserver(this);
 
   page_keys_ = std::make_unique<PageKeys>(root, this);
   reading_ = std::make_unique<Reading>();
@@ -476,6 +482,10 @@ void ReaderWindow::OnWindowBoundsChanged(aura::Window* window,
                                          const gfx::Rect& old_bounds,
                                          const gfx::Rect& new_bounds,
                                          ui::PropertyChangeReason reason) {
+  if (platform_ && window == platform_->host()->window()) {
+    container_->SetBounds(gfx::Rect(new_bounds.size()));
+    return;  // The container's own change runs Layout().
+  }
   if (window == container_.get())
     Layout();
 }
