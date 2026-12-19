@@ -3,7 +3,7 @@
 //
 // Which way the page faces: following the device (Auto-rotate) or held in
 // portrait or landscape. The Kobo's tilt sensor reports through its input
-// device as EV_MSC/MSC_RAW events with four values, one per way up; kosurf
+// device as EV_MSC/MSC_RAW events with four values, one per way up; KOSurf
 // reads them itself because Chromium's evdev code ignores them.
 //
 // Portrait and Landscape still follow the sensor between the two ways up of

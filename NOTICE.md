@@ -1,9 +1,9 @@
 # Third-party software
 
-kosurf's own source code is Copyright © 2026 Sugata Roy and licensed under the
+KOSurf's own source code is Copyright © 2026 Sugata Roy and licensed under the
 GNU General Public License v3.0 (see `LICENSE`).
 
-kosurf is built with, and its release packages contain, the following
+KOSurf is built with, and its release packages contain, the following
 third-party software. Each remains under its own licence.
 
 ## Chromium
@@ -11,11 +11,11 @@ third-party software. Each remains under its own licence.
 The browser engine is built from the Chromium source code
 (<https://www.chromium.org/>), Copyright The Chromium Authors, under a
 BSD-style licence. Chromium bundles further third-party components under their
-own licences. Every kosurf release package ships Chromium's licence and its
+own licences. Every KOSurf release package ships Chromium's licence and its
 complete third-party notices (generated from the Chromium checkout at build
 time) in `kosurf/licenses/`.
 
-Files under `chromium/` in this repository are new code written for kosurf
+Files under `chromium/` in this repository are new code written for KOSurf
 that compiles into Chromium, or small patches to Chromium files. Changes to
 Chromium files remain subject to Chromium's licence for the original parts.
 

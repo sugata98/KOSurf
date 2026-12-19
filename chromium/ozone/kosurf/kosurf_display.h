@@ -3,7 +3,7 @@
 //
 // Process-wide display state for kosurf: the panel's native size and the
 // current logical rotation. The browser (window, touch mapping) and the
-// display compositor (framebuffer canvas) both read it. kosurf runs the
+// display compositor (framebuffer canvas) both read it. KOSurf runs the
 // compositor in the browser process (--in-process-gpu), so a single copy is
 // shared by both.
 //

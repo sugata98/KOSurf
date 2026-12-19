@@ -4,7 +4,7 @@
 // Remembers where you stopped on the page you are reading and puts you back
 // there next time. A page is measured when you turn a page or stop
 // scrolling (after a moment of quiet), when you leave it, when the menu
-// opens and before kosurf closes. Positions are kept in Positions.
+// opens and before KOSurf closes. Positions are kept in Positions.
 
 #ifndef KOSURF_SHELL_READING_H_
 #define KOSURF_SHELL_READING_H_
@@ -39,7 +39,7 @@ class Reading : public content::WebContentsObserver {
   void SaveNow(base::OnceClosure done = base::OnceClosure());
 
   // Whether a page's position is worth keeping: web pages and saved files,
-  // not kosurf's own pages.
+  // not KOSurf's own pages.
   static bool ShouldTrack(const GURL& url);
   // Turns the measuring script's answer into a position. Exposed for tests.
   static std::optional<Positions::Position> FromMeasurement(

@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Sugata Roy
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Article mode: sets any page in kosurf's reading format and puts it back.
+// Article mode: sets any page in KOSurf's reading format and puts it back.
 //
 // The format is the one the hand-made Kobo edition of an article uses:
 // ink on white paper, one column about 36 ems wide, large serif text, bold
@@ -11,7 +11,7 @@
 // Play, Back and Next, so it moves one still frame at a time, when asked.
 //
 // The page is changed in place, not copied: its own scripts, buttons and
-// fields keep working. kosurf runs this in its isolated world, which shares
+// fields keep working. KOSurf runs this in its isolated world, which shares
 // the page's document but not its scripts, as
 //   kosurfArticle(true)   // on, or refresh after the page changed
 //   kosurfArticle(false)  // back as the page was

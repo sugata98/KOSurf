@@ -1,4 +1,4 @@
-// kosurf toolbar. Copyright (C) 2026 Sugata Roy. GPL-3.0-or-later.
+// KOSurf toolbar. Copyright (C) 2026 Sugata Roy. GPL-3.0-or-later.
 //
 // Sends commands to the shell with kosurfSend (bridge.js) and reads the
 // shell's state from the URL fragment. See chromium/shell/toolbar.h.
@@ -35,7 +35,7 @@ function render() {
     orientation: p.get('orientation') || 'auto',
     article: p.get('article') || 'na',
   };
-  const shown = state.title || where(state.url) || 'kosurf';
+  const shown = state.title || where(state.url) || 'KOSurf';
   let primary = shown;
   let path = '';
   try {
@@ -119,7 +119,7 @@ document.getElementById('go').addEventListener('submit', (event) => {
   address.focus();
 });
 
-// The address field types with kosurf's keyboard (keyboard.js): the Kobo
+// The address field types with KOSurf's keyboard (keyboard.js): the Kobo
 // offers none to other programs.
 const address = document.getElementById('address');
 const keyboard = document.getElementById('keyboard');

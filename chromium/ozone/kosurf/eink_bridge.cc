@@ -57,7 +57,7 @@ bool EinkBridge::Open(int fb_fd) {
     path = "libkosurf-eink.so";
   void* handle = dlopen(path, RTLD_NOW | RTLD_LOCAL);
   if (!handle) {
-    LOG(WARNING) << "kosurf: E Ink library not loaded (" << dlerror()
+    LOG(WARNING) << "KOSurf: E Ink library not loaded (" << dlerror()
                  << "); the panel will not refresh.";
     return false;
   }
@@ -78,19 +78,19 @@ bool EinkBridge::Open(int fb_fd) {
 
   if (!api->abi_version || !api->open || !api->damage || !api->interaction ||
       !api->tick || !api->clean || !api->close) {
-    LOG(ERROR) << "kosurf: " << path << " is missing E Ink functions.";
+    LOG(ERROR) << "KOSurf: " << path << " is missing E Ink functions.";
     dlclose(handle);
     return false;
   }
   if (api->abi_version() != kExpectedAbi) {
-    LOG(ERROR) << "kosurf: " << path << " has E Ink ABI "
+    LOG(ERROR) << "KOSurf: " << path << " has E Ink ABI "
                << api->abi_version() << ", expected " << kExpectedAbi << ".";
     dlclose(handle);
     return false;
   }
   int result = api->open(fb_fd);
   if (result != 0) {
-    LOG(ERROR) << "kosurf: E Ink library could not open the panel (" << result
+    LOG(ERROR) << "KOSurf: E Ink library could not open the panel (" << result
                << ").";
     dlclose(handle);
     return false;

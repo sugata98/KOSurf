@@ -2,7 +2,7 @@
 # Copyright (C) 2026 Sugata Roy
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# Installs kosurf's Chromium components into a Chromium checkout.
+# Installs KOSurf's Chromium components into a Chromium checkout.
 #
 #   tools/apply-chromium.sh /path/to/chromium/src
 #

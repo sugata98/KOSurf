@@ -61,7 +61,7 @@ TouchQuirks TouchQuirks::FromFlags(const std::string& flags) {
     } else if (flag == "mirror-y") {
       q.mirror_y = true;
     } else {
-      LOG(WARNING) << "kosurf: unknown touch flag '" << flag << "'";
+      LOG(WARNING) << "KOSurf: unknown touch flag '" << flag << "'";
     }
   }
   return q;

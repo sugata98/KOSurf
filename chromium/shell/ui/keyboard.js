@@ -1,6 +1,6 @@
-// kosurf on-screen keyboard. Copyright (C) 2026 Sugata Roy. GPL-3.0-or-later.
+// KOSurf on-screen keyboard. Copyright (C) 2026 Sugata Roy. GPL-3.0-or-later.
 //
-// The Kobo offers its keyboard only inside Nickel, so kosurf draws its own.
+// The Kobo offers its keyboard only inside Nickel, so KOSurf draws its own.
 // One component, two layouts: the address field in the toolbar, and text
 // fields on web pages (keyboard.html).
 //

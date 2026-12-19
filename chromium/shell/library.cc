@@ -134,7 +134,7 @@ GURL Library::Refresh() {
             ";\n";
   const base::FilePath ui = UiDir();
   if (!base::WriteFile(ui.Append("library-data.js"), script))
-    LOG(ERROR) << "kosurf: cannot write the library list in " << ui.value();
+    LOG(ERROR) << "KOSurf: cannot write the library list in " << ui.value();
   return net::FilePathToFileURL(ui.Append("library.html"));
 }
 

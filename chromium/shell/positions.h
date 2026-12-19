@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Sugata Roy
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Where you stopped reading, per page. Kept in positions.json in kosurf's
+// Where you stopped reading, per page. Kept in positions.json in KOSurf's
 // data folder (--kosurf-data, by default data/ next to the executable),
 // written atomically a moment after it changes.
 
@@ -37,11 +37,11 @@ class Positions : public base::ImportantFileWriter::DataSerializer {
     bool operator==(const Position&) const = default;
   };
 
-  // kosurf's writable folder: --kosurf-data, by default data/ next to the
+  // KOSurf's writable folder: --kosurf-data, by default data/ next to the
   // executable.
   static base::FilePath DataDir();
 
-  // The store kosurf uses. Created on first use, which reads the file.
+  // The store KOSurf uses. Created on first use, which reads the file.
   static Positions& Get();
 
   // A store kept in `file`; with an empty path, nothing is read or written.
@@ -60,7 +60,7 @@ class Positions : public base::ImportantFileWriter::DataSerializer {
   void Flush();
 
   // The file and its contents as they stand, for writing synchronously on a
-  // blocking thread just before kosurf leaves. Empty path if not kept.
+  // blocking thread just before KOSurf leaves. Empty path if not kept.
   std::pair<base::FilePath, std::string> Snapshot();
 
   // The file format. Exposed for tests.

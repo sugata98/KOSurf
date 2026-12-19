@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Sugata Roy
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// content_shell's browser client, with kosurf's window and start page.
+// content_shell's browser client, with KOSurf's window and start page.
 
 #ifndef KOSURF_SHELL_KOSURF_BROWSER_CLIENT_H_
 #define KOSURF_SHELL_KOSURF_BROWSER_CLIENT_H_

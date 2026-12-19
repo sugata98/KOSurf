@@ -1,4 +1,4 @@
-/* libkosurf-eink: E Ink refreshes for the kosurf browser, through FBInk.
+/* libkosurf-eink: E Ink refreshes for the KOSurf browser, through FBInk.
  *
  * Copyright (C) 2026 Sugata Roy
  * SPDX-License-Identifier: GPL-3.0-or-later

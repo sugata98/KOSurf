@@ -53,7 +53,7 @@ Positions::Positions(const base::FilePath& file) {
   if (base::ReadFileToStringWithMaxSize(file, &json, kMaxFileBytes))
     map_ = Parse(json);
   if (!base::CreateDirectory(file.DirName()))
-    LOG(ERROR) << "kosurf: cannot create " << file.DirName().value();
+    LOG(ERROR) << "KOSurf: cannot create " << file.DirName().value();
   writer_ = std::make_unique<base::ImportantFileWriter>(
       file,
       base::ThreadPool::CreateSequencedTaskRunner(

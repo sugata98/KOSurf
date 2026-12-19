@@ -36,7 +36,7 @@ ArticleMode::ArticleMode() {
         std::string script;
         if (!base::ReadFileToStringWithMaxSize(
                 Library::UiDir().Append("article.js"), &script, kMaxScript)) {
-          LOG(ERROR) << "kosurf: cannot read ui/article.js";
+          LOG(ERROR) << "KOSurf: cannot read ui/article.js";
           script.clear();
         }
         std::string setting;
@@ -104,7 +104,7 @@ void ArticleMode::Apply(content::RenderFrameHost* frame, bool on) {
     return;
   }
   // The script defines kosurfArticle once per page and keeps its state in
-  // kosurf's isolated world; running it again only makes the call.
+  // KOSurf's isolated world; running it again only makes the call.
   frame->ExecuteJavaScriptInIsolatedWorld(
       script_ + base::UTF8ToUTF16(CallFor(on)), base::NullCallback(),
       content::ISOLATED_WORLD_ID_CONTENT_END);

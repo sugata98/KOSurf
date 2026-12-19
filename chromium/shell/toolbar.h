@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Sugata Roy
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// One of kosurf's own pages in its own web view: the toolbar
+// One of KOSurf's own pages in its own web view: the toolbar
 // (ui/toolbar.html) or the page keyboard (ui/keyboard.html). The page asks
 // for actions by setting its title to "kosurf:<n>:<command>[:<argument>]"
 // (ui/bridge.js), where <n> changes on every request and the argument is
@@ -41,7 +41,7 @@ class Toolbar : public content::WebContentsObserver {
     bool menu_open = false;
     // "auto", "portrait" or "landscape" (see orientation.h).
     std::string orientation = "auto";
-    // Article mode: "on", "off", or "na" where it does not apply (kosurf's
+    // Article mode: "on", "off", or "na" where it does not apply (KOSurf's
     // own pages).
     std::string article = "na";
 

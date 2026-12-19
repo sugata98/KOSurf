@@ -45,7 +45,7 @@ PageKeys::~PageKeys() {
 
 void PageKeys::OnKeyEvent(ui::KeyEvent* event) {
   if (log_keys_) {
-    LOG(INFO) << "kosurf: key " << event->key_code() << " scan "
+    LOG(INFO) << "KOSurf: key " << event->key_code() << " scan "
               << event->scan_code()
               << (event->type() == ui::EventType::kKeyPressed ? " down"
                                                                : " up");

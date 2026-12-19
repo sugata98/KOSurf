@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Sugata Roy
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Starts content_shell with kosurf's browser client and the switches an
+// Starts content_shell with KOSurf's browser client and the switches an
 // E Ink reader needs.
 
 #ifndef KOSURF_SHELL_KOSURF_MAIN_DELEGATE_H_

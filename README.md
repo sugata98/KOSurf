@@ -1,13 +1,13 @@
-# kosurf
+# KOSurf
 
 A modern web browser for Kobo e-readers, built on Chromium and tuned for E Ink.
 
-kosurf runs Chromium's rendering engine directly on the Kobo's framebuffer and
+KOSurf runs Chromium's rendering engine directly on the Kobo's framebuffer and
 drives the E Ink panel itself, so pages with real JavaScript, CSS animation and
 colour (on Kaleido panels such as the Kobo Libra Colour) work on the device.
 It launches from KOReader.
 
-> **Status** — The ARM build passes the kosurf unit tests under QEMU.
+> **Status** — The ARM build passes the KOSurf unit tests under QEMU.
 > Packaging and testing on a physical Kobo are still pending. There is no
 > installable release yet.
 
@@ -28,7 +28,7 @@ It launches from KOReader.
 | `chromium/patches` | Small changes to Chromium needed on Kobo kernels |
 | `eink` | E Ink refresh library (uses FBInk) |
 | `kobo` | On-device launcher scripts and packaging |
-| `koreader/kosurf.koplugin` | KOReader plugin that starts kosurf |
+| `koreader/kosurf.koplugin` | KOReader plugin that starts KOSurf |
 | `tools` | Build scripts |
 | `docs` | Design notes |
 
@@ -36,7 +36,7 @@ It launches from KOReader.
 
 Copyright © 2026 Sugata Roy.
 
-kosurf is free software under the GNU General Public License v3.0; see
+KOSurf is free software under the GNU General Public License v3.0; see
 [`LICENSE`](LICENSE). It is built on Chromium (BSD licence) and links FBInk
 (GPL v3); see [`NOTICE.md`](NOTICE.md).
 
@@ -45,7 +45,7 @@ kosurf is free software under the GNU General Public License v3.0; see
 Use an x86-64 Linux host with depot_tools and a Chromium checkout at
 `0cefb18236a23db1ebb6b2bc040fbbaf8cbe759e` (158.0.8127.88). Install the
 Linux build dependencies and the armhf sysroot and run Chromium's hooks
-first. From the kosurf repository, set `src` to the absolute path of
+first. From the KOSurf repository, set `src` to the absolute path of
 Chromium's src directory. Use a fresh output directory for the initial build.
 
 ```bash

@@ -1,8 +1,8 @@
 // Copyright (C) 2026 Sugata Roy
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// The kosurf Ozone platform: Chromium on a bare Linux framebuffer with evdev
-// touch and buttons, for E Ink readers. Select it with --ozone-platform=kosurf
+// The KOSurf Ozone platform: Chromium on a bare Linux framebuffer with evdev
+// touch and buttons, for E Ink readers. Select it with --ozone-platform=KOSurf
 // and run with --in-process-gpu --disable-gpu.
 
 #include <memory>

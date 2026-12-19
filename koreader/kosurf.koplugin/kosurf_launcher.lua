@@ -1,9 +1,9 @@
 -- Copyright (C) 2026 Sugata Roy
 -- SPDX-License-Identifier: GPL-3.0-or-later
 --
--- The parts of the kosurf launcher that do not need KOReader's interface:
+-- The parts of the KOSurf launcher that do not need KOReader's interface:
 -- building the command, handing the input devices over and back, and
--- reading the note kosurf leaves when it closes. Kept apart so they can be
+-- reading the note KOSurf leaves when it closes. Kept apart so they can be
 -- tested on a computer (spec/kosurf_launcher_spec.lua).
 
 local Launcher = {}
@@ -15,7 +15,7 @@ function Launcher.quote(text)
     return "'" .. tostring(text):gsub("'", "'\\''") .. "'"
 end
 
--- KOReader counts rotation in quarter turns clockwise (0 to 3); kosurf in
+-- KOReader counts rotation in quarter turns clockwise (0 to 3); KOSurf in
 -- degrees.
 function Launcher.degrees(rotation_mode)
     local mode = tonumber(rotation_mode) or 0
@@ -34,7 +34,7 @@ function Launcher.address(text)
     return text
 end
 
--- The command that runs kosurf and waits for it. `url` may be nil (the
+-- The command that runs KOSurf and waits for it. `url` may be nil (the
 -- library).
 function Launcher.command(dir, url, rotation_mode, device)
     local parts = {
@@ -65,7 +65,7 @@ function Launcher.exit_code(a, _, c)
     return tonumber(c) or 1
 end
 
--- The note kosurf leaves in data/handoff: "reason=sleep" or "reason=exit",
+-- The note KOSurf leaves in data/handoff: "reason=sleep" or "reason=exit",
 -- and the page you were on as "url=...".
 function Launcher.parse_handoff(text)
     local note = {}
@@ -83,7 +83,7 @@ end
 
 -- KOReader keeps its input devices grabbed, so nothing else receives a
 -- touch or a button. Close the real devices (not its internal ones) so
--- kosurf can open them, and remember them to reopen afterwards. Returns
+-- KOSurf can open them, and remember them to reopen afterwards. Returns
 -- nil and a reason if this KOReader keeps its devices some other way.
 function Launcher.release_input(input, device)
     local opened = input and input.opened_devices

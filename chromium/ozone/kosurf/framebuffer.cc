@@ -61,7 +61,7 @@ std::unique_ptr<Framebuffer> Framebuffer::Open() {
   std::string path = DevicePath();
   base::ScopedFD fd(HANDLE_EINTR(open(path.c_str(), O_RDWR | O_CLOEXEC)));
   if (!fd.is_valid()) {
-    PLOG(ERROR) << "kosurf: cannot open " << path;
+    PLOG(ERROR) << "KOSurf: cannot open " << path;
     return nullptr;
   }
   std::unique_ptr<Framebuffer> fb(new Framebuffer());
@@ -75,14 +75,14 @@ bool Framebuffer::Init(base::ScopedFD fd) {
   fb_fix_screeninfo fix = {};
   if (ioctl(fd.get(), FBIOGET_VSCREENINFO, &var) != 0 ||
       ioctl(fd.get(), FBIOGET_FSCREENINFO, &fix) != 0) {
-    PLOG(ERROR) << "kosurf: framebuffer info";
+    PLOG(ERROR) << "KOSurf: framebuffer info";
     return false;
   }
 
   bits_per_pixel_ = static_cast<int>(var.bits_per_pixel);
   if (bits_per_pixel_ != 8 && bits_per_pixel_ != 16 && bits_per_pixel_ != 24 &&
       bits_per_pixel_ != 32) {
-    LOG(ERROR) << "kosurf: unsupported framebuffer depth " << bits_per_pixel_;
+    LOG(ERROR) << "KOSurf: unsupported framebuffer depth " << bits_per_pixel_;
     return false;
   }
   grayscale_ = var.grayscale != 0 || bits_per_pixel_ == 8;
@@ -111,7 +111,7 @@ bool Framebuffer::Init(base::ScopedFD fd) {
   void* map = mmap(nullptr, map_length_, PROT_READ | PROT_WRITE, MAP_SHARED,
                    fd.get(), 0);
   if (map == MAP_FAILED) {
-    PLOG(ERROR) << "kosurf: mmap framebuffer";
+    PLOG(ERROR) << "KOSurf: mmap framebuffer";
     return false;
   }
   map_ = static_cast<uint8_t*>(map);
@@ -123,7 +123,7 @@ bool Framebuffer::Init(base::ScopedFD fd) {
   size_ = gfx::Size(static_cast<int>(var.xres), static_cast<int>(var.yres));
   fd_ = std::move(fd);
 
-  LOG(INFO) << "kosurf: framebuffer " << size_.ToString() << " at "
+  LOG(INFO) << "KOSurf: framebuffer " << size_.ToString() << " at "
             << bits_per_pixel_ << " bpp" << (grayscale_ ? " (grayscale)" : "")
             << ", stride " << line_length_;
   SetPanelSize(size_);

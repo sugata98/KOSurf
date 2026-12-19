@@ -1,4 +1,4 @@
-// kosurf: how kosurf's own pages talk to the shell.
+// kosurf: how KOSurf's own pages talk to the shell.
 // Copyright (C) 2026 Sugata Roy. GPL-3.0-or-later.
 //
 // A page asks for an action by setting its title to
