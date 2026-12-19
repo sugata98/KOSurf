@@ -1,0 +1,47 @@
+# kosurf on a Kobo
+
+## Where things go
+
+| On the Kobo | What it is |
+| --- | --- |
+| `.adds/kosurf/` | kosurf itself: `kosurf`, `kosurf.sh`, `ui/`, Chromium's `.pak` and `.dat` files, `libkosurf-eink.so`, `lib/`, `fonts/` |
+| `.adds/kosurf/data/` | What kosurf writes: `positions.json`, `profile/` (cookies, cache), `kosurf.log`, `handoff` |
+| `.adds/koreader/plugins/kosurf.koplugin/` | The KOReader plugin |
+| `kosurf/` | Pages you save to read in kosurf: the library |
+
+## Starting kosurf
+
+From KOReader: **Tools › kosurf** offers Library, Continue on (the last
+site you read), and Open an address. Web addresses turn Wi-Fi on first, as
+KOReader does for its own network features; the library opens without it.
+
+KOReader keeps the touchscreen and buttons to itself (it grabs the input
+devices), so the plugin closes them, runs `kosurf.sh` and waits, then
+opens them again and redraws. KOReader's own internal event source is left
+alone.
+
+`kosurf.sh [address]` can also be run by hand over SSH, with nothing else
+using the screen. See the top of the script for the settings it reads.
+
+## When kosurf closes
+
+kosurf leaves a note in `data/handoff`:
+
+```
+reason=sleep        the power button was pressed
+reason=exit         Close kosurf was chosen from the menu
+url=https://...     the page you were on (only web pages and saved files)
+```
+
+On `sleep` the plugin puts the Kobo to sleep as KOReader normally would,
+and reopens kosurf on the same page when it wakes; the reading position
+brings you back to where you were. On `exit` it remembers the page for
+**Continue on**. With no note and a non-zero exit, kosurf stopped
+unexpectedly and the plugin says where the log is.
+
+## Tests
+
+```
+sh kobo/test-kosurf-sh.sh
+cd koreader/kosurf.koplugin && luajit spec/kosurf_launcher_spec.lua
+```

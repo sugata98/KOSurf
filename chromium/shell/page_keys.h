@@ -27,6 +27,8 @@ class PageKeys : public ui::EventHandler {
     virtual void ExitFullscreen() = 0;
     // A scroll by touch has ended (or become a fling).
     virtual void OnPageScrolled() = 0;
+    // The power button: hand the device back so it can sleep.
+    virtual void OnPowerKey() = 0;
 
    protected:
     virtual ~Delegate() = default;

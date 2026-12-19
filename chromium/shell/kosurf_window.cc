@@ -5,7 +5,11 @@
 
 #include <algorithm>
 
+#include "base/files/file_util.h"
+#include "base/files/important_file_writer.h"
 #include "base/functional/bind.h"
+#include "base/logging.h"
+#include "base/task/thread_pool.h"
 #include "base/strings/utf_string_conversions.h"
 #include "content/public/browser/navigation_controller.h"
 #include "content/public/browser/render_frame_host.h"
@@ -280,6 +284,37 @@ void KosurfWindow::OnPageScrolled() {
   reading_->SaveSoon();
 }
 
+void KosurfWindow::OnPowerKey() {
+  if (handing_back_)
+    return;
+  handing_back_ = true;
+  content::WebContents* page = active_contents();
+  const GURL url = page ? page->GetLastCommittedURL() : GURL();
+  // Note where you stopped, then let the launcher put the device to sleep
+  // and bring you back here on waking.
+  reading_->SaveNow(base::BindOnce(&KosurfWindow::HandBack,
+                                   weak_factory_.GetWeakPtr(), "sleep", url));
+}
+
+void KosurfWindow::HandBack(const std::string& reason, const GURL& url) {
+  std::string note = "reason=" + reason + "\n";
+  if (Reading::ShouldTrack(url))
+    note += "url=" + url.spec() + "\n";
+  base::ThreadPool::PostTaskAndReply(
+      FROM_HERE, {base::MayBlock(), base::TaskShutdownBehavior::BLOCK_SHUTDOWN},
+      base::BindOnce(
+          [](const std::string& note) {
+            const base::FilePath dir = Positions::DataDir();
+            base::CreateDirectory(dir);
+            if (!base::ImportantFileWriter::WriteFileAtomically(
+                    dir.Append("handoff"), note)) {
+              LOG(ERROR) << "kosurf: cannot write the handoff note";
+            }
+          },
+          note),
+      base::BindOnce(&KosurfWindow::CloseAll, weak_factory_.GetWeakPtr()));
+}
+
 void KosurfWindow::CloseAll() {
   Positions::Get().Flush();
   for (content::Shell* s : std::vector<raw_ptr<content::Shell>>(shells_))
@@ -318,9 +353,15 @@ void KosurfWindow::OnToolbarCommand(const std::string& command,
   } else if (command == "clean") {
     RequestCleanRefresh(/*full=*/true);
   } else if (command == "exit") {
-    // Note where you stopped, then close.
-    reading_->SaveNow(base::BindOnce(&KosurfWindow::CloseAll,
-                                     weak_factory_.GetWeakPtr()));
+    // Note where you stopped, tell the launcher which page you were on (for
+    // "Continue reading"), then close.
+    if (handing_back_)
+      return;
+    handing_back_ = true;
+    content::WebContents* page = active_contents();
+    reading_->SaveNow(base::BindOnce(
+        &KosurfWindow::HandBack, weak_factory_.GetWeakPtr(), "exit",
+        page ? page->GetLastCommittedURL() : GURL()));
   }
 }
 

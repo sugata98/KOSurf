@@ -1,0 +1,50 @@
+#!/bin/sh
+# Copyright (C) 2026 Sugata Roy
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Runs kosurf.sh against a stand-in kosurf that records its arguments.
+#   sh kobo/test-kosurf-sh.sh
+set -u
+here=$(cd "$(dirname "$0")" && pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+cp "$here/kosurf.sh" "$work/"
+cat > "$work/kosurf" <<'FAKE'
+#!/bin/sh
+for a in "$@"; do printf '%s\n' "$a"; done > "$KOSURF_TEST_ARGS"
+printf 'rot=%s eink=%s\n' "$KOSURF_ROTATION" "$KOSURF_EINK_LIB" >> "$KOSURF_TEST_ARGS"
+[ -n "${KOSURF_TEST_NOTE:-}" ] && printf '%s' "$KOSURF_TEST_NOTE" > data/handoff
+echo "a log line"
+exit "${KOSURF_TEST_EXIT:-0}"
+FAKE
+chmod +x "$work/kosurf"
+export KOSURF_TEST_ARGS="$work/args" KOSURF_LIBRARY="$work/lib"
+fail=0
+expect() { if [ "$1" != "$2" ]; then echo "FAIL $3: got [$1] want [$2]"; fail=1; fi; }
+
+# A hostile address arrives as one argument, untouched.
+mkdir -p "$work/data"; echo stale > "$work/data/handoff"
+url='https://x.y/$(touch pwned);`id`'"'"'q'
+KOSURF_ROTATION=90 sh "$work/kosurf.sh" "$url"; expect "$?" 0 "exit"
+expect "$(tail -n 2 "$work/args" | head -n 1)" "$url" "url argument"
+expect "$(sed -n 5p "$work/args")" "--" "separator"
+expect "$(grep -c pwned "$work/args")" 1 "no expansion"
+[ -e "$work/pwned" ] && { echo "FAIL command ran"; fail=1; }
+expect "$(tail -n 1 "$work/args")" "rot=90 eink=$work/libkosurf-eink.so" "environment"
+expect "$(sed -n 4p "$work/args")" "--kosurf-rotation=90" "rotation flag"
+[ -e "$work/data/handoff" ] && { echo "FAIL stale note kept"; fail=1; }
+expect "$(cat "$work/data/kosurf.log")" "a log line" "log"
+
+# No address: the library; a bad rotation falls back to 0; the old log is kept.
+KOSURF_ROTATION=45 KOSURF_TEST_NOTE="reason=exit" KOSURF_TEST_EXIT=3 sh "$work/kosurf.sh"
+expect "$?" 3 "exit code passed on"
+expect "$(wc -l < "$work/args" | tr -d ' ')" 5 "no url argument"
+expect "$(sed -n 4p "$work/args")" "--kosurf-rotation=0" "rotation fallback"
+expect "$(cat "$work/data/handoff")" "reason=exit" "note left for launcher"
+[ -f "$work/data/kosurf.old.log" ] || { echo "FAIL old log"; fail=1; }
+
+# Missing program.
+rm "$work/kosurf"; sh "$work/kosurf.sh" 2>/dev/null; expect "$?" 127 "missing"
+
+[ "$fail" = 0 ] && echo "kosurf.sh: all checks passed"
+exit "$fail"

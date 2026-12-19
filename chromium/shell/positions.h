@@ -36,6 +36,10 @@ class Positions : public base::ImportantFileWriter::DataSerializer {
     bool operator==(const Position&) const = default;
   };
 
+  // kosurf's writable folder: --kosurf-data, by default data/ next to the
+  // executable.
+  static base::FilePath DataDir();
+
   // The store kosurf uses. Created on first use, which reads the file.
   static Positions& Get();
 
