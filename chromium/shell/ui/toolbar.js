@@ -6,6 +6,7 @@
 
 const send = window.kosurfSend;
 let state = {};
+let editOnOpen = false;
 
 // Where a page comes from, in words a reader recognises.
 function where(url) {
@@ -33,9 +34,22 @@ function render() {
     menu: p.get('menu') === '1',
   };
   const shown = state.title || where(state.url) || 'kosurf';
-  document.getElementById('title').textContent = shown;
-  document.getElementById('where').textContent =
-      state.loading ? 'Loading…' : where(state.url);
+  let primary = shown;
+  let path = '';
+  try {
+    const u = new URL(state.url);
+    if (u.protocol === 'https:' || u.protocol === 'http:') {
+      primary = (u.protocol === 'http:' ? 'http://' : '') + u.host;
+      path = u.pathname === '/' && !u.search ? '' : u.pathname + u.search;
+    } else if (u.protocol === 'file:' && !state.title) {
+      primary = decodeURIComponent(u.pathname.split('/').pop()) || 'Library';
+    }
+  } catch { /* Keep the title while navigating. */ }
+  document.getElementById('where').textContent = primary;
+  document.getElementById('path').textContent = path;
+  document.getElementById('page').setAttribute('aria-label', 'Edit address, ' + primary + path);
+  document.getElementById('more').setAttribute('aria-expanded', String(state.menu));
+  document.getElementById('refresh').setAttribute('aria-label', state.loading ? 'Stop loading' : 'Reload page');
   document.getElementById('menu-title').textContent = shown;
   document.getElementById('menu-url').textContent = state.url;
   document.getElementById('back').disabled = !state.back;
@@ -50,14 +64,28 @@ function render() {
   if (opening) {
     const address = document.getElementById('address');
     address.value = /^https?:/.test(state.url) ? state.url : '';
+    document.querySelector('.menu').scrollTop = 0;
+    if (editOnOpen) editAddress();
+    editOnOpen = false;
   }
 }
 
 document.getElementById('back').addEventListener('click', () => send('back'));
 document.getElementById('forward').addEventListener('click', () => send('forward'));
-document.getElementById('page').addEventListener('click', () => send('menu', state.menu ? 'close' : 'open'));
+function editAddress() {
+  address.focus();
+  address.select();
+  showKeyboard(true);
+}
+
+document.getElementById('refresh').addEventListener('click', () => send(state.loading ? 'stop' : 'reload'));
+document.getElementById('page').addEventListener('click', () => {
+  if (state.menu) return editAddress();
+  editOnOpen = true;
+  send('menu', 'open');
+});
 document.getElementById('more').addEventListener('click', () => send('menu', state.menu ? 'close' : 'open'));
-for (const button of document.querySelectorAll('.menu [data-command]')) {
+for (const button of document.querySelectorAll('[data-command]')) {
   button.addEventListener('click', () => send(button.dataset.command));
 }
 
