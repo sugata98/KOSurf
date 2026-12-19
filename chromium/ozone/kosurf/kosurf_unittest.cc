@@ -93,9 +93,9 @@ TEST(KosurfTouch, AutoSwapWhenOrientationsDiffer) {
 
 TEST(KosurfOrientation, SensorValues) {
   EXPECT_EQ(Rotation::k0, RotationFromSensor(0x18));
-  EXPECT_EQ(Rotation::k90, RotationFromSensor(0x19));
+  EXPECT_EQ(Rotation::k270, RotationFromSensor(0x19));
   EXPECT_EQ(Rotation::k180, RotationFromSensor(0x17));
-  EXPECT_EQ(Rotation::k270, RotationFromSensor(0x1a));
+  EXPECT_EQ(Rotation::k90, RotationFromSensor(0x1a));
   EXPECT_FALSE(RotationFromSensor(0x1b));  // Face up.
   EXPECT_FALSE(RotationFromSensor(0));
 }

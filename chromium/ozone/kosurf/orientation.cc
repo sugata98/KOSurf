@@ -177,18 +177,18 @@ void StartOrientationSensor() {
 }
 
 std::optional<Rotation> RotationFromSensor(int raw) {
-  // The same turns KOReader uses for these values: landscape right is a
-  // quarter turn clockwise. kosurf starts in KOReader's rotation, so the
-  // two agree.
+  // kosurf's rotation turns the page against the device: when the Kobo is
+  // turned to landscape right, the page must turn the other way to stay
+  // upright. Checked on a Libra Colour.
   switch (raw) {
     case kPortraitUp:
       return Rotation::k0;
     case kLandscapeRight:
-      return Rotation::k90;
+      return Rotation::k270;
     case kPortraitDown:
       return Rotation::k180;
     case kLandscapeLeft:
-      return Rotation::k270;
+      return Rotation::k90;
     default:
       return std::nullopt;
   }
