@@ -32,6 +32,7 @@ function render() {
     forward: p.get('forward') === '1',
     loading: p.get('loading') === '1',
     menu: p.get('menu') === '1',
+    orientation: p.get('orientation') || 'auto',
   };
   const shown = state.title || where(state.url) || 'kosurf';
   let primary = shown;
@@ -57,6 +58,7 @@ function render() {
   reload.querySelector('span').textContent = state.loading ? 'Stop loading' : 'Reload page';
   reload.dataset.command = state.loading ? 'stop' : 'reload';
   document.body.classList.toggle('loading', state.loading);
+  renderOrientation();
   const opening = state.menu && !document.body.classList.contains('menu-open');
   if (!state.menu && typeof showKeyboard === 'function') showKeyboard(false);
   document.body.classList.toggle('menu-open', state.menu);
@@ -164,6 +166,41 @@ function showKeyboard(show) {
 
 address.addEventListener('focus', () => showKeyboard(true));
 address.addEventListener('pointerdown', () => showKeyboard(true));
+
+// Screen orientation popover: Auto-rotate, Portrait, Landscape.
+const ORIENTATION_NAMES = { auto: 'Auto-rotate', portrait: 'Portrait', landscape: 'Landscape' };
+const orientationButton = document.getElementById('orientation');
+const orientationOptions = document.getElementById('orientation-options');
+function showOrientation(show) {
+  orientationOptions.hidden = !show;
+  orientationButton.setAttribute('aria-expanded', String(show));
+}
+function renderOrientation() {
+  document.getElementById('orientation-value').textContent =
+      ORIENTATION_NAMES[state.orientation] || ORIENTATION_NAMES.auto;
+  for (const option of orientationOptions.querySelectorAll('[data-orientation]')) {
+    option.setAttribute('aria-checked', String(option.dataset.orientation === state.orientation));
+  }
+  if (!state.menu) showOrientation(false);
+}
+orientationButton.addEventListener('click', (event) => {
+  event.stopPropagation();
+  showOrientation(orientationOptions.hidden);
+});
+for (const option of orientationOptions.querySelectorAll('[data-orientation]')) {
+  option.addEventListener('click', (event) => {
+    event.stopPropagation();
+    showOrientation(false);
+    send('orientation', option.dataset.orientation);
+  });
+}
+// A tap anywhere else closes the popover without choosing.
+document.addEventListener('click', (event) => {
+  if (!orientationOptions.hidden && !orientationOptions.contains(event.target)) showOrientation(false);
+});
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape') showOrientation(false);
+});
 
 window.addEventListener('hashchange', render);
 render();

@@ -5,6 +5,7 @@
 #include "ui/gfx/geometry/point_f.h"
 #include "ui/gfx/geometry/transform.h"
 #include "ui/ozone/platform/kosurf/kosurf_display.h"
+#include "ui/ozone/platform/kosurf/orientation.h"
 #include "ui/ozone/platform/kosurf/touch_mapper.h"
 
 namespace kosurf {
@@ -88,6 +89,49 @@ TEST(KosurfTouch, AutoSwapWhenOrientationsDiffer) {
   gfx::PointF p = t.MapPoint(gfx::PointF(100, 0));
   EXPECT_NEAR(p.x(), 0, 0.01);
   EXPECT_NEAR(p.y(), 100, 0.01);
+}
+
+TEST(KosurfOrientation, SensorValues) {
+  EXPECT_EQ(Rotation::k0, RotationFromSensor(0x18));
+  EXPECT_EQ(Rotation::k90, RotationFromSensor(0x19));
+  EXPECT_EQ(Rotation::k180, RotationFromSensor(0x17));
+  EXPECT_EQ(Rotation::k270, RotationFromSensor(0x1a));
+  EXPECT_FALSE(RotationFromSensor(0x1b));  // Face up.
+  EXPECT_FALSE(RotationFromSensor(0));
+}
+
+TEST(KosurfOrientation, AutoFollowsTheDevice) {
+  EXPECT_EQ(Rotation::k270, ChooseRotation(OrientationMode::kAuto,
+                                           Rotation::k270, Rotation::k0));
+  // Nothing sensed yet: stay as KOReader left it.
+  EXPECT_EQ(Rotation::k90, ChooseRotation(OrientationMode::kAuto,
+                                          std::nullopt, Rotation::k90));
+}
+
+TEST(KosurfOrientation, LocksKeepTheirOrientation) {
+  using M = OrientationMode;
+  // Portrait follows the device upside down, never into landscape.
+  EXPECT_EQ(Rotation::k180,
+            ChooseRotation(M::kPortrait, Rotation::k180, Rotation::k0));
+  EXPECT_EQ(Rotation::k0,
+            ChooseRotation(M::kPortrait, Rotation::k90, Rotation::k90));
+  EXPECT_EQ(Rotation::k180,
+            ChooseRotation(M::kPortrait, Rotation::k270, Rotation::k180));
+  // Landscape picks the side the device is turned to, else the usual one.
+  EXPECT_EQ(Rotation::k270,
+            ChooseRotation(M::kLandscape, Rotation::k270, Rotation::k0));
+  EXPECT_EQ(Rotation::k90,
+            ChooseRotation(M::kLandscape, std::nullopt, Rotation::k0));
+  EXPECT_EQ(Rotation::k270,
+            ChooseRotation(M::kLandscape, Rotation::k0, Rotation::k270));
+}
+
+TEST(KosurfOrientation, ModeNames) {
+  for (auto mode : {OrientationMode::kAuto, OrientationMode::kPortrait,
+                    OrientationMode::kLandscape}) {
+    EXPECT_EQ(mode, OrientationModeFromString(ToString(mode)));
+  }
+  EXPECT_FALSE(OrientationModeFromString("sideways"));
 }
 
 }  // namespace kosurf

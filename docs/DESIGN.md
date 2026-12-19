@@ -199,9 +199,20 @@ portrait                          landscape
   Saved articles show their title. No loading animation runs on the panel.
 - The menu covers the page, so nothing behind it needs a refresh. It holds the
   page title, an "Open an address" field, then Reload page
-  (Stop loading while loading), Library, Full screen, Rotate screen, Clear
-  ghosting and, set apart below, Close kosurf. Closing the menu triggers a
-  clean refresh so no ghost of it stays.
+  (Stop loading while loading), Library, Full screen, Screen orientation,
+  Clear ghosting and, set apart below, Close kosurf. Closing the menu
+  triggers a clean refresh so no ghost of it stays.
+- Screen orientation shows the current choice and opens a popover under its
+  row: Auto-rotate (turns with the Kobo), Portrait, Landscape, with a check
+  on the current one. The popover is drawn in ink only: a 3 px border, a hard
+  8 px offset shadow and a pointer at the row's value, no blur. Choosing
+  closes the menu and turns the page. The choice is kept in
+  `data/orientation`. kosurf reads the tilt sensor itself (EV_MSC/MSC_RAW,
+  values 0x17-0x1a, which Chromium's evdev code ignores) and waits 400 ms
+  for it to settle, as each turn costs a full flash. Portrait and Landscape
+  still follow the device upside down, so text stays upright, but never
+  switch between the two. Until the sensor reports, kosurf keeps the
+  rotation KOReader passed at launch.
 - Tapping "Open an address" brings up kosurf's keyboard in place of the
   menu list: ten columns across the panel (keys about 110 px wide and 96 px
   tall), digits, letters, `-`, `/`, `.`, ".com", Space, Delete, and a black

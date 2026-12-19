@@ -26,6 +26,8 @@ source_set("kosurf") {
     "kosurf_surface_factory.h",
     "kosurf_window.cc",
     "kosurf_window.h",
+    "orientation.cc",
+    "orientation.h",
     "ozone_platform_kosurf.cc",
     "touch_mapper.cc",
     "touch_mapper.h",

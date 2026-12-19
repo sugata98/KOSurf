@@ -86,7 +86,7 @@ TEST(KosurfToolbar, EncodeState) {
   state.loading = true;
   EXPECT_EQ(
       "title=A%20%26%20B&url=https%3A%2F%2Fexample.com%2F%3Fq%3D1"
-      "&back=1&forward=0&loading=1&menu=0",
+      "&back=1&forward=0&loading=1&menu=0&orientation=auto",
       Toolbar::EncodeState(state));
 }
 

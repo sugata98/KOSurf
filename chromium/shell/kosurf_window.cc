@@ -6,6 +6,7 @@
 #include <algorithm>
 
 #include "base/files/file_util.h"
+#include "base/strings/string_util.h"
 #include "base/files/important_file_writer.h"
 #include "base/functional/bind.h"
 #include "base/logging.h"
@@ -22,6 +23,7 @@
 #include "ui/aura/window.h"
 #include "ui/aura/window_tree_host.h"
 #include "ui/ozone/platform/kosurf/kosurf_display.h"
+#include "ui/ozone/platform/kosurf/orientation.h"
 
 namespace kosurf {
 
@@ -74,6 +76,18 @@ void ReaderWindow::Initialize(const gfx::Size& default_window_size) {
 
   page_keys_ = std::make_unique<PageKeys>(root, this);
   reading_ = std::make_unique<Reading>();
+
+  // Orientation: the choice made last time (Auto-rotate by default), then
+  // follow the tilt sensor. Read once at startup, like the positions file.
+  std::string saved;
+  if (base::ReadFileToStringWithMaxSize(
+          Positions::DataDir().Append("orientation"), &saved, 64)) {
+    if (auto mode = OrientationModeFromString(
+            base::TrimWhitespaceASCII(saved, base::TRIM_ALL))) {
+      SetOrientationMode(*mode);
+    }
+  }
+  StartOrientationSensor();
   platform_->ShowWindow();
 }
 
@@ -226,6 +240,7 @@ void ReaderWindow::UpdateToolbar() {
     return;
   Toolbar::State state;
   state.menu_open = menu_open_;
+  state.orientation = std::string(ToString(CurrentOrientationMode()));
   if (content::WebContents* contents = active_contents()) {
     state.title = contents->GetTitle();
     state.url = contents->GetVisibleURL();
@@ -348,8 +363,22 @@ void ReaderWindow::OnToolbarCommand(const std::string& command,
     shell->LoadURL(Library::Refresh());
   } else if (command == "fullscreen") {
     SetFullscreen(true);
-  } else if (command == "rotate") {
-    RotateClockwise();
+  } else if (command == "orientation") {
+    if (auto mode = OrientationModeFromString(argument)) {
+      SetOrientationMode(*mode);
+      const std::string name(ToString(*mode));
+      base::ThreadPool::PostTask(
+          FROM_HERE,
+          {base::MayBlock(), base::TaskShutdownBehavior::BLOCK_SHUTDOWN},
+          base::BindOnce(
+              [](const std::string& name) {
+                const base::FilePath dir = Positions::DataDir();
+                base::CreateDirectory(dir);
+                base::ImportantFileWriter::WriteFileAtomically(
+                    dir.Append("orientation"), name);
+              },
+              name));
+    }
   } else if (command == "clean") {
     RequestCleanRefresh(/*full=*/true);
   } else if (command == "exit") {
