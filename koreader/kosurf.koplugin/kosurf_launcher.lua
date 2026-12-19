@@ -36,11 +36,17 @@ end
 
 -- The command that runs kosurf and waits for it. `url` may be nil (the
 -- library).
-function Launcher.command(dir, url, rotation_mode)
+function Launcher.command(dir, url, rotation_mode, device)
     local parts = {
         "KOSURF_ROTATION=" .. Launcher.degrees(rotation_mode),
         "sh", Launcher.quote(dir .. "/kosurf.sh"),
     }
+    if device and device.touch_switch_xy ~= nil then
+        local flags = { device.touch_switch_xy and "swap" or "noswap" }
+        if device.touch_mirrored_x then table.insert(flags, "mirror-x") end
+        if device.touch_mirrored_y then table.insert(flags, "mirror-y") end
+        table.insert(parts, 1, "KOSURF_TOUCH=" .. table.concat(flags, ","))
+    end
     if url then
         table.insert(parts, Launcher.quote(url))
     end

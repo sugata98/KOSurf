@@ -27,19 +27,19 @@ mkdir -p "$work/data"; echo stale > "$work/data/handoff"
 url='https://x.y/$(touch pwned);`id`'"'"'q'
 KOSURF_ROTATION=90 sh "$work/kosurf.sh" "$url"; expect "$?" 0 "exit"
 expect "$(tail -n 2 "$work/args" | head -n 1)" "$url" "url argument"
-expect "$(sed -n 5p "$work/args")" "--" "separator"
+expect "$(tail -n 3 "$work/args" | head -n 1)" "--" "separator"
 expect "$(grep -c pwned "$work/args")" 1 "no expansion"
 [ -e "$work/pwned" ] && { echo "FAIL command ran"; fail=1; }
 expect "$(tail -n 1 "$work/args")" "rot=90 eink=$work/libkosurf-eink.so" "environment"
-expect "$(sed -n 4p "$work/args")" "--kosurf-rotation=90" "rotation flag"
+expect "$(grep '^--kosurf-rotation=' "$work/args" )" "--kosurf-rotation=90" "rotation flag"
 [ -e "$work/data/handoff" ] && { echo "FAIL stale note kept"; fail=1; }
 expect "$(cat "$work/data/kosurf.log")" "a log line" "log"
 
 # No address: the library; a bad rotation falls back to 0; the old log is kept.
 KOSURF_ROTATION=45 KOSURF_TEST_NOTE="reason=exit" KOSURF_TEST_EXIT=3 sh "$work/kosurf.sh"
 expect "$?" 3 "exit code passed on"
-expect "$(wc -l < "$work/args" | tr -d ' ')" 5 "no url argument"
-expect "$(sed -n 4p "$work/args")" "--kosurf-rotation=0" "rotation fallback"
+expect "$(tail -n 2 "$work/args" | head -n 1)" "--" "no url argument"
+expect "$(grep '^--kosurf-rotation=' "$work/args" )" "--kosurf-rotation=0" "rotation fallback"
 expect "$(cat "$work/data/handoff")" "reason=exit" "note left for launcher"
 [ -f "$work/data/kosurf.old.log" ] || { echo "FAIL old log"; fail=1; }
 
