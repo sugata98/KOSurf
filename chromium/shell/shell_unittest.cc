@@ -1,13 +1,19 @@
 // Copyright (C) 2026 Sugata Roy
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include <map>
 #include <string>
 
 #include "base/files/file_util.h"
 #include "base/files/scoped_temp_dir.h"
+#include "base/strings/string_number_conversions.h"
 #include "base/strings/utf_string_conversions.h"
+#include "base/values.h"
+#include "url/gurl.h"
 #include "kosurf/shell/library.h"
 #include "kosurf/shell/page_keyboard.h"
+#include "kosurf/shell/positions.h"
+#include "kosurf/shell/reading.h"
 #include "kosurf/shell/toolbar.h"
 #include "testing/gtest/include/gtest/gtest.h"
 #include "ui/events/event_constants.h"
@@ -107,6 +113,80 @@ TEST(KosurfPageKeyboard, StrokeFor) {
     EXPECT_TRUE(PageKeyboard::StrokeFor(c)) << static_cast<int>(c);
   }
   EXPECT_FALSE(PageKeyboard::StrokeFor(u'\u00e9'));
+}
+
+TEST(KosurfPositions, FileRoundTrip) {
+  std::map<std::string, Positions::Position> map;
+  map["https://example.com/a"] = {1200, "", 0.42, 1000.5};
+  map["file:///mnt/onboard/kosurf/b.html"] = {300, "2/0/1", 1.0, 2000};
+  EXPECT_EQ(map, Positions::Parse(Positions::Serialize(map)));
+
+  // Damaged or foreign files give an empty store, not a crash.
+  EXPECT_TRUE(Positions::Parse("").empty());
+  EXPECT_TRUE(Positions::Parse("[1, 2]").empty());
+  auto odd = Positions::Parse(
+      R"({"pages": {"x": {"top": -5, "progress": 7}, "y": 3}})");
+  ASSERT_EQ(1u, odd.size());
+  EXPECT_EQ(0, odd["x"].top);
+  EXPECT_EQ(1.0, odd["x"].progress);
+}
+
+TEST(KosurfPositions, KeysIgnoreFragments) {
+  Positions store{base::FilePath()};  // Kept in memory only.
+  store.Set(GURL("https://example.com/page#part-2"), {10, "", 0.5, 1});
+  auto found = store.Find(GURL("https://example.com/page"));
+  ASSERT_TRUE(found);
+  EXPECT_EQ(10, found->top);
+  EXPECT_EQ(0.5, store.ProgressByUrl()["https://example.com/page"]);
+  // Only web pages and files are kept.
+  store.Set(GURL("about:blank"), {1, "", 0, 1});
+  EXPECT_FALSE(store.Find(GURL("about:blank")));
+}
+
+TEST(KosurfPositions, DropsThePagesReadLongestAgo) {
+  Positions store{base::FilePath()};
+  for (size_t i = 0; i <= Positions::kMaxPages; ++i) {
+    store.Set(GURL("https://example.com/" + base::NumberToString(i)),
+              {1, "", 0.1, static_cast<double>(i + 1)});
+  }
+  EXPECT_EQ(Positions::kMaxPages, store.ProgressByUrl().size());
+  EXPECT_FALSE(store.Find(GURL("https://example.com/0")));
+  EXPECT_TRUE(store.Find(GURL("https://example.com/1")));
+}
+
+TEST(KosurfReading, FromMeasurement) {
+  base::DictValue m;
+  m.Set("top", 1000);
+  m.Set("client", 1000);
+  m.Set("height", 4000);
+  m.Set("scroller", "3/1");
+  auto p = Reading::FromMeasurement(base::Value(m.Clone()), 77);
+  ASSERT_TRUE(p);
+  EXPECT_EQ(1000, p->top);
+  EXPECT_EQ("3/1", p->scroller);
+  EXPECT_DOUBLE_EQ(0.5, p->progress);  // Seen down to 2000 of 4000.
+  EXPECT_EQ(77, p->time);
+
+  // A page that fits on one screen has been seen whole.
+  m.Set("top", 0);
+  m.Set("height", 800);
+  EXPECT_EQ(1.0, Reading::FromMeasurement(base::Value(m.Clone()), 1)->progress);
+
+  EXPECT_FALSE(Reading::FromMeasurement(base::Value(), 1));
+  EXPECT_FALSE(Reading::FromMeasurement(base::Value(base::DictValue()), 1));
+}
+
+TEST(KosurfReading, WhatIsTracked) {
+  EXPECT_TRUE(Reading::ShouldTrack(GURL("https://claude.ai/public/a")));
+  EXPECT_TRUE(Reading::ShouldTrack(GURL("file:///mnt/onboard/kosurf/a.html")));
+  EXPECT_FALSE(Reading::ShouldTrack(GURL("about:blank")));
+  EXPECT_FALSE(Reading::ShouldTrack(GURL("data:text/html,hi")));
+}
+
+TEST(KosurfReading, RestoreScriptCarriesThePosition) {
+  const std::string script =
+      Reading::RestoreScript({2400, "1/\"x", 0.3, 1});
+  EXPECT_TRUE(script.ends_with("(2400, \"1/\\\"x\")"));
 }
 
 }  // namespace

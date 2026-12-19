@@ -13,9 +13,11 @@
 #include <vector>
 
 #include "base/memory/raw_ptr.h"
+#include "base/memory/weak_ptr.h"
 #include "content/shell/browser/shell_platform_delegate.h"
 #include "kosurf/shell/page_keyboard.h"
 #include "kosurf/shell/page_keys.h"
+#include "kosurf/shell/reading.h"
 #include "kosurf/shell/toolbar.h"
 #include "ui/aura/window_observer.h"
 
@@ -68,6 +70,7 @@ class KosurfWindow : public content::ShellPlatformDelegate,
   void TurnPage(int direction) override;
   bool IsFullscreen() const override;
   void ExitFullscreen() override;
+  void OnPageScrolled() override;
 
   // PageKeyboard::Delegate:
   void OnPageKeyboardVisibilityChanged(bool visible) override;
@@ -82,6 +85,7 @@ class KosurfWindow : public content::ShellPlatformDelegate,
  private:
   void Layout();
   void UpdateToolbar();
+  void CloseAll();
   void SetMenuOpen(bool open);
   void SetFullscreen(bool fullscreen);
   content::WebContents* active_contents() const;
@@ -92,12 +96,15 @@ class KosurfWindow : public content::ShellPlatformDelegate,
   std::unique_ptr<Toolbar> toolbar_;
   std::unique_ptr<PageKeys> page_keys_;
   std::unique_ptr<PageKeyboard> page_keyboard_;
+  std::unique_ptr<Reading> reading_;
 
   // Windows in the order they were opened; the last one is shown.
   std::vector<raw_ptr<content::Shell>> shells_;
 
   bool fullscreen_ = false;
   bool menu_open_ = false;
+
+  base::WeakPtrFactory<KosurfWindow> weak_factory_{this};
 };
 
 }  // namespace kosurf

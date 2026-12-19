@@ -4,6 +4,7 @@
 #include "kosurf/shell/library.h"
 
 #include <algorithm>
+#include <map>
 
 #include "base/base_paths.h"
 #include "base/command_line.h"
@@ -14,6 +15,7 @@
 #include "base/path_service.h"
 #include "base/strings/string_util.h"
 #include "base/values.h"
+#include "kosurf/shell/positions.h"
 #include "net/base/filename_util.h"
 
 namespace kosurf {
@@ -107,6 +109,8 @@ std::string Library::ToScript(const std::vector<Entry>& entries) {
     item.Set("url", net::FilePathToFileURL(e.path).spec());
     item.Set("size", static_cast<double>(e.size));
     item.Set("modified", e.modified);
+    if (e.progress >= 0)
+      item.Set("progress", e.progress);
     list.Append(std::move(item));
   }
   std::string json = base::WriteJson(list).value_or("[]");
@@ -117,6 +121,13 @@ std::string Library::ToScript(const std::vector<Entry>& entries) {
 GURL Library::Refresh() {
   const base::FilePath folder = Folder();
   std::vector<Entry> entries = Scan(folder);
+  const std::map<std::string, double> progress =
+      Positions::Get().ProgressByUrl();
+  for (Entry& entry : entries) {
+    auto it = progress.find(net::FilePathToFileURL(entry.path).spec());
+    if (it != progress.end())
+      entry.progress = it->second;
+  }
   std::string script = ToScript(entries);
   script += "window.KOSURF_LIBRARY_FOLDER = " +
             base::WriteJson(base::Value(folder.value())).value_or("\"\"") +

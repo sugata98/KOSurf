@@ -23,6 +23,10 @@ source_set("shell") {
     "page_keyboard.h",
     "page_keys.cc",
     "page_keys.h",
+    "positions.cc",
+    "positions.h",
+    "reading.cc",
+    "reading.h",
     "toolbar.cc",
     "toolbar.h",
   ]
