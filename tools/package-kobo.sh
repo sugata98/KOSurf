@@ -39,6 +39,7 @@ cp "$src"/{LICENSE,NOTICE.md,kobo/kosurf.sh} "$app/"
 cp "$src"/koreader/kosurf.koplugin/*.lua "$plugin/"
 cp "$out"/{kosurf,content_shell.pak,icudtl.dat,snapshot_blob.bin,v8_context_snapshot.bin} "$app/"
 cp "$out"/ui/{*.html,*.css,bridge.js,keyboard.js,library.js,toolbar.js,en-US.pak} "$app/ui/"
+cp -R "$src/kobo/fonts" "$app/ui/fonts"
 cp "$ink" "$app/libkosurf-eink.so"
 cd "$app"
 chmod +x kosurf kosurf.sh lib/ld-linux-armhf.so.3
