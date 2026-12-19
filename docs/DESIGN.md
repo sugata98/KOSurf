@@ -50,7 +50,7 @@ FBInk's documentation and KOReader's documentation.
      request. The shell sends the page title, address and
      loading state to the toolbar in its URL fragment. Everything kosurf
      draws itself is HTML and CSS, so it follows Interface design exactly.
-   - One toolbar: back, forward, page title and address, and a More menu
+   - One toolbar with navigation, address, reading controls and a More menu
      for everything else. See Interface design below.
    - Full screen: the toolbar is hidden, and a tap at the top restores it.
    - Physical page buttons scroll by one viewport minus an overlap.
@@ -182,7 +182,7 @@ book sets its running heads. Nothing that can be tapped uses them.
 ```
 portrait                          landscape
 +--------------------------------+   +--------------------------------------+
-| <  >  title of page       ...  |   | <  >  title of page             ...  |
+| ← → ↻ [ address ] ⛶  books  …  |   | ← → ↻ [    address    ] ⛶  books  …  |
 |--------------------------------|   |--------------------------------------|
 |                                |   |                                      |
 |          the page              |   |              the page                |
@@ -190,10 +190,13 @@ portrait                          landscape
 +--------------------------------+   +--------------------------------------+
 ```
 
-- One toolbar along the top, 112 px tall: back and forward on the left, the
-  page title and where it comes from, then More (`toolbars.md › Best
-  practices`: few items, the rest in a More menu). Tapping the title opens the
-  same menu as More.
+- The 112 px toolbar has six 96 px targets flanking the address. Back,
+  Forward and Reload (Stop while loading) sit on the left. Full screen,
+  Library and More sit on the right. At widths up to 900 px, Full screen and
+  Library remain available in More. Tap the address to edit it directly.
+- The fixed strip uses #111 with white icons. The rounded field uses #333
+  with the host in white and the path in #CCC. The path truncates first.
+  Saved articles show their title. No loading animation runs on the panel.
 - The menu covers the page, so nothing behind it needs a refresh. It holds the
   page's full title and address, an "Open an address" field, then Reload page
   (Stop loading while loading), Library, Full screen, Rotate screen, Clear
