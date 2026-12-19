@@ -29,10 +29,5 @@ mkdir -p "$shell"
 cp -R "$here"/chromium/shell/. "$shell"/
 echo "kosurf: installed the reader shell in kosurf/shell"
 
-cat <<'EOF'
-kosurf: add these to args.gn:
-  ozone_extra_path = "//ui/ozone/platform/kosurf/ozone_extra.gni"
-  ozone_auto_platforms = false
-  ozone_platform = "kosurf"
-then build:  autoninja -C out/<dir> kosurf
-EOF
+echo "For a new output directory, use $here/tools/kobo.gn as args.gn."
+echo "Build with autoninja -C out/kosurf kosurf/shell:kosurf"

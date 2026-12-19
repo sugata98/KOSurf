@@ -31,7 +31,7 @@ constexpr base::TimeDelta kAnswerWait = base::Milliseconds(600);
 // Finds what scrolls the page (the page itself, or the box under the middle
 // of the screen, as many generated pages scroll inside a box) and reports
 // where it stands. The same rule as turning a page.
-constexpr char kMeasure[] = R"JS((function() {
+constexpr char16_t kMeasure[] = uR"JS((function() {
   var page = document.scrollingElement || document.documentElement;
   function scrolls(el) {
     if (!el || el.scrollHeight <= el.clientHeight + 1) return false;
@@ -120,7 +120,7 @@ void Reading::SaveNow(base::OnceClosure done) {
   if (!ShouldTrack(url))
     return;
   page->GetPrimaryMainFrame()->ExecuteJavaScriptInIsolatedWorld(
-      base::UTF8ToUTF16(kMeasure),
+      kMeasure,
       base::BindOnce(&Reading::OnMeasured, weak_factory_.GetWeakPtr(), url,
                      std::move(on_answer)),
       content::ISOLATED_WORLD_ID_CONTENT_END);
