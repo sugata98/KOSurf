@@ -14,6 +14,7 @@
 
 #include "base/memory/raw_ptr.h"
 #include "content/shell/browser/shell_platform_delegate.h"
+#include "kosurf/shell/page_keyboard.h"
 #include "kosurf/shell/page_keys.h"
 #include "kosurf/shell/toolbar.h"
 #include "ui/aura/window_observer.h"
@@ -27,6 +28,7 @@ namespace kosurf {
 class KosurfWindow : public content::ShellPlatformDelegate,
                      public Toolbar::Delegate,
                      public PageKeys::Delegate,
+                     public PageKeyboard::Delegate,
                      public aura::WindowObserver {
  public:
   // Toolbar height in DIPs (112 px at the default scale; see DESIGN.md).
@@ -67,6 +69,10 @@ class KosurfWindow : public content::ShellPlatformDelegate,
   bool IsFullscreen() const override;
   void ExitFullscreen() override;
 
+  // PageKeyboard::Delegate:
+  void OnPageKeyboardVisibilityChanged(bool visible) override;
+  content::WebContents* PageForKeyboard() override;
+
   // aura::WindowObserver:
   void OnWindowBoundsChanged(aura::Window* window,
                              const gfx::Rect& old_bounds,
@@ -85,6 +91,7 @@ class KosurfWindow : public content::ShellPlatformDelegate,
   std::unique_ptr<aura::Window> container_;
   std::unique_ptr<Toolbar> toolbar_;
   std::unique_ptr<PageKeys> page_keys_;
+  std::unique_ptr<PageKeyboard> page_keyboard_;
 
   // Windows in the order they were opened; the last one is shown.
   std::vector<raw_ptr<content::Shell>> shells_;

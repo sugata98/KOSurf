@@ -1,16 +1,19 @@
 // Copyright (C) 2026 Sugata Roy
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// The toolbar: ui/toolbar.html in its own web view. The page asks for
-// actions by setting its title to "kosurf:<n>:<command>[:<argument>]", where
-// <n> changes on every request. The shell sends state back in the page's
-// URL fragment, which the page reads on "hashchange".
+// One of kosurf's own pages in its own web view: the toolbar
+// (ui/toolbar.html) or the page keyboard (ui/keyboard.html). The page asks
+// for actions by setting its title to "kosurf:<n>:<command>[:<argument>]"
+// (ui/bridge.js), where <n> changes on every request and the argument is
+// URI-encoded. The shell sends state back in the page's URL fragment, which
+// the page reads on "hashchange".
 
 #ifndef KOSURF_SHELL_TOOLBAR_H_
 #define KOSURF_SHELL_TOOLBAR_H_
 
 #include <memory>
 #include <string>
+#include <string_view>
 
 #include "base/memory/raw_ptr.h"
 #include "content/public/browser/web_contents_observer.h"
@@ -49,7 +52,9 @@ class Toolbar : public content::WebContentsObserver {
     virtual ~Delegate() = default;
   };
 
-  Toolbar(content::BrowserContext* context, Delegate* delegate);
+  Toolbar(content::BrowserContext* context,
+          Delegate* delegate,
+          std::string_view page = "toolbar.html");
   Toolbar(const Toolbar&) = delete;
   Toolbar& operator=(const Toolbar&) = delete;
   ~Toolbar() override;
@@ -57,7 +62,8 @@ class Toolbar : public content::WebContentsObserver {
   aura::Window* native_view();
   void SetState(const State& state);
 
-  // Parses "kosurf:<n>:<command>[:<argument>]". Exposed for tests.
+  // Parses "kosurf:<n>:<command>[:<argument>]" and decodes the argument.
+  // Exposed for tests.
   static bool ParseCommand(const std::u16string& title,
                            std::string* sequence,
                            std::string* command,

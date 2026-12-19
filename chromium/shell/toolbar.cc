@@ -23,9 +23,11 @@ std::string Flag(bool value) {
 
 }  // namespace
 
-Toolbar::Toolbar(content::BrowserContext* context, Delegate* delegate)
+Toolbar::Toolbar(content::BrowserContext* context,
+                 Delegate* delegate,
+                 std::string_view page)
     : delegate_(delegate),
-      page_(net::FilePathToFileURL(Library::UiDir().Append("toolbar.html"))) {
+      page_(net::FilePathToFileURL(Library::UiDir().Append(page))) {
   contents_ =
       content::WebContents::Create(content::WebContents::CreateParams(context));
   Observe(contents_.get());
@@ -82,7 +84,9 @@ bool Toolbar::ParseCommand(const std::u16string& title,
   const size_t b = rest.find(':', a + 1);
   *command = rest.substr(a + 1, b == std::string::npos ? std::string::npos
                                                        : b - a - 1);
-  *argument = b == std::string::npos ? std::string() : rest.substr(b + 1);
+  *argument = b == std::string::npos
+                  ? std::string()
+                  : base::UnescapeBinaryURLComponent(rest.substr(b + 1));
   return !command->empty();
 }
 

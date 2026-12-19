@@ -7,8 +7,11 @@
 #include "base/files/scoped_temp_dir.h"
 #include "base/strings/utf_string_conversions.h"
 #include "kosurf/shell/library.h"
+#include "kosurf/shell/page_keyboard.h"
 #include "kosurf/shell/toolbar.h"
 #include "testing/gtest/include/gtest/gtest.h"
+#include "ui/events/event_constants.h"
+#include "ui/events/keycodes/keyboard_codes.h"
 
 namespace kosurf {
 namespace {
@@ -53,10 +56,15 @@ TEST(KosurfToolbar, ParseCommand) {
   EXPECT_EQ("back", cmd);
   EXPECT_EQ("", arg);
 
-  EXPECT_TRUE(Toolbar::ParseCommand(u"kosurf:8:go:https://claude.ai/a:b",
-                                    &seq, &cmd, &arg));
+  EXPECT_TRUE(Toolbar::ParseCommand(
+      u"kosurf:8:go:https%3A%2F%2Fclaude.ai%2Fa%3Ab", &seq, &cmd, &arg));
   EXPECT_EQ("go", cmd);
   EXPECT_EQ("https://claude.ai/a:b", arg);
+
+  // A space survives: titles lose trailing spaces, so it arrives encoded.
+  EXPECT_TRUE(Toolbar::ParseCommand(u"kosurf:9:key:%20", &seq, &cmd, &arg));
+  EXPECT_EQ("key", cmd);
+  EXPECT_EQ(" ", arg);
 
   EXPECT_FALSE(Toolbar::ParseCommand(u"kosurf", &seq, &cmd, &arg));
   EXPECT_FALSE(Toolbar::ParseCommand(u"kosurf::back", &seq, &cmd, &arg));
@@ -74,6 +82,31 @@ TEST(KosurfToolbar, EncodeState) {
       "title=A%20%26%20B&url=https%3A%2F%2Fexample.com%2F%3Fq%3D1"
       "&back=1&forward=0&loading=1&menu=0",
       Toolbar::EncodeState(state));
+}
+
+TEST(KosurfPageKeyboard, StrokeFor) {
+  auto a = PageKeyboard::StrokeFor('a');
+  ASSERT_TRUE(a);
+  EXPECT_EQ(ui::VKEY_A, a->code);
+  EXPECT_EQ(0, a->flags);
+  EXPECT_EQ(ui::DomKey::FromCharacter('a'), a->key);
+
+  auto big_q = PageKeyboard::StrokeFor('Q');
+  ASSERT_TRUE(big_q);
+  EXPECT_EQ(ui::VKEY_Q, big_q->code);
+  EXPECT_EQ(ui::EF_SHIFT_DOWN, big_q->flags);
+
+  auto at = PageKeyboard::StrokeFor('@');
+  ASSERT_TRUE(at);
+  EXPECT_EQ(ui::VKEY_2, at->code);
+  EXPECT_EQ(ui::EF_SHIFT_DOWN, at->flags);
+
+  // Every key on ui/keyboard.html has a stroke.
+  const std::u16string keys = u"1234567890qwertyuiopasdfghjkl-zxcvbnm@,. ?";
+  for (char16_t c : keys) {
+    EXPECT_TRUE(PageKeyboard::StrokeFor(c)) << static_cast<int>(c);
+  }
+  EXPECT_FALSE(PageKeyboard::StrokeFor(u'\u00e9'));
 }
 
 }  // namespace
