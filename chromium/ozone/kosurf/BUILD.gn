@@ -1,0 +1,68 @@
+# Copyright (C) 2026 Sugata Roy
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# The kosurf Ozone platform. Copied to //ui/ozone/platform/kosurf by
+# tools/apply-chromium.sh and registered through ozone_extra.gni.
+
+import("//testing/test.gni")
+
+visibility = [
+  "//content/shell/*",
+  "//ui/ozone/*",
+]
+
+source_set("kosurf") {
+  sources = [
+    "eink_bridge.cc",
+    "eink_bridge.h",
+    "framebuffer.cc",
+    "framebuffer.h",
+    "kosurf_display.cc",
+    "kosurf_display.h",
+    "kosurf_screen.cc",
+    "kosurf_screen.h",
+    "kosurf_surface_factory.cc",
+    "kosurf_surface_factory.h",
+    "kosurf_window.cc",
+    "kosurf_window.h",
+    "ozone_platform_kosurf.cc",
+    "touch_mapper.cc",
+    "touch_mapper.h",
+  ]
+
+  defines = [ "OZONE_IMPLEMENTATION" ]
+
+  deps = [
+    "//base",
+    "//skia",
+    "//ui/base",
+    "//ui/base/cursor",
+    "//ui/base/ime",
+    "//ui/display",
+    "//ui/events",
+    "//ui/events/devices",
+    "//ui/events/ozone",
+    "//ui/events/ozone/evdev",
+    "//ui/events/ozone/layout",
+    "//ui/events/platform",
+    "//ui/gfx",
+    "//ui/gfx/geometry",
+    "//ui/gl",
+    "//ui/ozone:ozone_base",
+    "//ui/ozone/common",
+    "//ui/platform_window",
+  ]
+
+  libs = [ "dl" ]
+}
+
+source_set("kosurf_unittests") {
+  testonly = true
+  sources = [ "kosurf_unittest.cc" ]
+  deps = [
+    ":kosurf",
+    "//base",
+    "//testing/gtest",
+    "//ui/gfx/geometry",
+  ]
+}
