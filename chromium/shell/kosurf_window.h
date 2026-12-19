@@ -1,0 +1,98 @@
+// Copyright (C) 2026 Sugata Roy
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// kosurf's window: one full-panel host holding the toolbar on top and the
+// page being read below. Replaces content_shell's own window code, so every
+// virtual of ShellPlatformDelegate that depends on it is overridden here.
+
+#ifndef KOSURF_SHELL_KOSURF_WINDOW_H_
+#define KOSURF_SHELL_KOSURF_WINDOW_H_
+
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "base/memory/raw_ptr.h"
+#include "content/shell/browser/shell_platform_delegate.h"
+#include "kosurf/shell/page_keys.h"
+#include "kosurf/shell/toolbar.h"
+#include "ui/aura/window_observer.h"
+
+namespace content {
+class ShellPlatformDataAura;
+}
+
+namespace kosurf {
+
+class KosurfWindow : public content::ShellPlatformDelegate,
+                     public Toolbar::Delegate,
+                     public PageKeys::Delegate,
+                     public aura::WindowObserver {
+ public:
+  // Toolbar height in DIPs (112 px at the default scale; see DESIGN.md).
+  static constexpr int kToolbarHeight = 112;
+
+  KosurfWindow();
+  KosurfWindow(const KosurfWindow&) = delete;
+  KosurfWindow& operator=(const KosurfWindow&) = delete;
+  ~KosurfWindow() override;
+
+  // content::ShellPlatformDelegate:
+  void Initialize(const gfx::Size& default_window_size) override;
+  void CreatePlatformWindow(content::Shell* shell,
+                            const gfx::Size& initial_size) override;
+  void CleanUp(content::Shell* shell) override;
+  void SetContents(content::Shell* shell) override;
+  void ResizeWebContent(content::Shell* shell,
+                        const gfx::Size& content_size) override;
+  void EnableUIControl(content::Shell* shell,
+                       UIControl control,
+                       bool is_enabled) override;
+  void SetAddressBarURL(content::Shell* shell, const GURL& url) override;
+  void SetIsLoading(content::Shell* shell, bool loading) override;
+  void SetTitle(content::Shell* shell, const std::u16string& title) override;
+  void MainFrameCreated(content::Shell* shell,
+                        content::RenderFrameHost* main_frame) override;
+  std::unique_ptr<content::JavaScriptDialogManager>
+  CreateJavaScriptDialogManager(content::Shell* shell) override;
+  bool DestroyShell(content::Shell* shell) override;
+  gfx::NativeWindow GetNativeWindow(content::Shell* shell) override;
+
+  // Toolbar::Delegate:
+  void OnToolbarCommand(const std::string& command,
+                        const std::string& argument) override;
+
+  // PageKeys::Delegate:
+  void TurnPage(int direction) override;
+  bool IsFullscreen() const override;
+  void ExitFullscreen() override;
+
+  // aura::WindowObserver:
+  void OnWindowBoundsChanged(aura::Window* window,
+                             const gfx::Rect& old_bounds,
+                             const gfx::Rect& new_bounds,
+                             ui::PropertyChangeReason reason) override;
+
+ private:
+  void Layout();
+  void UpdateToolbar();
+  void SetMenuOpen(bool open);
+  void SetFullscreen(bool fullscreen);
+  content::WebContents* active_contents() const;
+
+  std::unique_ptr<content::ShellPlatformDataAura> platform_;
+  // Child of the host's root window, sized to it; holds the two views.
+  std::unique_ptr<aura::Window> container_;
+  std::unique_ptr<Toolbar> toolbar_;
+  std::unique_ptr<PageKeys> page_keys_;
+
+  // Windows in the order they were opened; the last one is shown.
+  std::vector<raw_ptr<content::Shell>> shells_;
+
+  bool fullscreen_ = false;
+  bool menu_open_ = false;
+};
+
+}  // namespace kosurf
+
+#endif  // KOSURF_SHELL_KOSURF_WINDOW_H_

@@ -8,6 +8,7 @@ import("//testing/test.gni")
 
 visibility = [
   "//content/shell/*",
+  "//kosurf/*",
   "//ui/ozone/*",
 ]
 
@@ -64,5 +65,15 @@ source_set("kosurf_unittests") {
     "//base",
     "//testing/gtest",
     "//ui/gfx/geometry",
+  ]
+}
+
+# Brings the reader shell (//kosurf/shell, installed by apply-chromium.sh)
+# into the build graph, so `autoninja -C out kosurf` finds it.
+group("shell") {
+  testonly = true
+  deps = [
+    "//kosurf/shell:kosurf",
+    "//kosurf/shell:kosurf_shell_unittests",
   ]
 }

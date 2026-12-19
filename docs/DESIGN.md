@@ -37,12 +37,31 @@ FBInk's documentation and KOReader's documentation.
      one clean update of the touched area; a full black/white flash after N
      partial updates or on demand. Colour-aware waveform choice on Kaleido.
 3. **`chromium/shell` — reader shell**
+   - Built on Chromium's `content_shell` without changing it. Small
+     subclasses of its startup classes put kosurf's own window in place of
+     content_shell's. `apply-chromium.sh` copies `chromium/shell` to
+     `src/kosurf/shell`. Because `content_shell_lib` is test-only in GN,
+     the `kosurf` executable is marked test-only too; this changes nothing
+     at run time.
+   - The window fills the panel and holds two web views: the toolbar, a
+     local HTML page in `chromium/shell/ui`, and the page being read. The
+     toolbar sends commands by setting its document title to
+     `kosurf:<n>:<command>[:<argument>]`, where `<n>` changes with every
+     request. The shell sends the page title, address and
+     loading state to the toolbar in its URL fragment. Everything kosurf
+     draws itself is HTML and CSS, so it follows Interface design exactly.
    - One toolbar: back, forward, page title and address, and a More menu
      for everything else. See Interface design below.
    - Full screen: the toolbar is hidden, and a tap at the top restores it.
    - Physical page buttons scroll by one viewport minus an overlap.
-   - Library page listing local HTML files under `/mnt/onboard/kosurf/`.
-   - Reading position saved per URL and restored on reopen.
+   - Library page listing local HTML files under `/mnt/onboard/kosurf/`
+     (or `--kosurf-library`), newest first. With no URL on the command line,
+     kosurf opens here.
+   - Planned: reading position saved per URL and restored on reopen, which
+     also feeds the library's progress rule.
+   - Open question: the Kobo has no on-screen keyboard that kosurf can use,
+     so the address field needs one of its own (an HTML keyboard in the
+     toolbar page is the likely answer).
 4. **`chromium/patches`** — only what the Kobo kernel needs (for example
    allocator behaviour on kernels lacking some `madvise` flags). Each patch is a
    minimal, documented change to a Chromium file.
@@ -129,9 +148,16 @@ portrait                          landscape
 ```
 
 - One toolbar along the top, 112 px tall: back and forward on the left, the
-  page title (tap to edit the address), then a More menu for reload, rotate,
-  full screen, library, settings and exit (`toolbars.md › Best practices`:
-  few items, the rest in a More menu).
+  page title and where it comes from, then More (`toolbars.md › Best
+  practices`: few items, the rest in a More menu). Tapping the title opens the
+  same menu as More.
+- The menu covers the page, so nothing behind it needs a refresh. It holds the
+  page's full title and address, an "Open an address" field, then Reload page
+  (Stop loading while loading), Library, Full screen, Rotate screen, Clear
+  ghosting and, set apart below, Close kosurf. Closing the menu triggers a
+  clean refresh so no ghost of it stays.
+- Loading thickens the rule under the toolbar from 2 px to 6 px: one refresh
+  when loading starts and one when it ends, never an animation.
 - Full screen hides the toolbar. A tap in the top 15% of the page brings it
   back, and this is shown once, the first time.
 - The page buttons turn the page by one screen minus 10%, so a line of
@@ -142,8 +168,11 @@ portrait                          landscape
 ### Signature
 
 The library is the one place where kosurf has a voice. It is a contents page
-of saved pages: titles set large, each with its source and how far you have
-read, shown as a 2 px rule that fills to the right. Everything else stays
+of saved pages, newest first: titles set large in bold, the day each was
+saved ("Today", "Yesterday", "10 December"), and how far you have read, shown
+as a 2 px rule that fills to the right. A page read to the end says
+"Finished" instead, because a full-width rule would merge with the divider
+below it. Everything else stays
 quiet (`design-principles.md › Simplicity`: include just what's necessary).
 
 ### Words
@@ -151,8 +180,8 @@ quiet (`design-principles.md › Simplicity`: include just what's necessary).
 Labels say what happens, and an action keeps its name all the way through:
 "Save page" leads to "Saved". Errors say what went wrong and what to do next,
 without apologising, for example: "This page didn't load. Check Wi-Fi, then
-tap Reload." An empty library suggests the next step: "Pages you save appear
-here."
+tap Reload." An empty library suggests the next step: "Nothing saved yet", then where
+to copy saved pages so they appear.
 
 ## Licence
 
