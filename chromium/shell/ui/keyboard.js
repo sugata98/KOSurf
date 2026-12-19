@@ -13,6 +13,21 @@
 
 window.kosurfKeyboard = function(container, rows, onKey) {
   let shift = false;
+  let symbols = false;
+  const letters = 'qwertyuiopasdfghjkl-zxcvbnm';
+  const marks = ':/?#&=%_+@!$*()[];~\',.<>|^"';
+  function setSymbols(on) {
+    setShift(false);
+    symbols = on;
+    const toggle = container.querySelector('[data-key=symbols]');
+    toggle.textContent = on ? 'ABC' : '#+=';
+    toggle.setAttribute('aria-pressed', String(on));
+    container.querySelector('[data-key=shift]').disabled = on;
+    for (const b of container.querySelectorAll('[data-letter]')) {
+      const char = b.dataset.letter;
+      b.dataset.key = b.textContent = on ? marks[letters.indexOf(char)] : char;
+    }
+  }
 
   for (const row of rows) {
     for (const spec of row) {
@@ -20,6 +35,8 @@ window.kosurfKeyboard = function(container, rows, onKey) {
       const button = document.createElement('button');
       button.type = 'button';
       button.dataset.key = k.key;
+      if (k.key.length === 1 && letters.includes(k.key)) button.dataset.letter = k.key;
+      if (k.key === 'symbols') button.setAttribute('aria-pressed', 'false');
       button.textContent = k.label || k.key;
       if (k.cls) button.className = k.cls;
       if (k.key === 'shift') button.setAttribute('aria-pressed', 'false');
@@ -48,6 +65,7 @@ window.kosurfKeyboard = function(container, rows, onKey) {
     const button = event.target.closest('button');
     if (!button) return;
     const key = button.dataset.key;
+    if (key === 'symbols') return setSymbols(!symbols);
     if (key === 'shift') {
       setShift(!shift);
       return;
@@ -62,7 +80,7 @@ window.kosurfKeyboard = function(container, rows, onKey) {
     if (shift) setShift(false);  // Shift lasts one letter, as on a phone.
   });
 
-  return {reset: () => setShift(false)};
+  return {reset: () => { if (symbols) setSymbols(false); else if (shift) setShift(false); }};
 };
 
 // The rows both layouts share: digits, letters, Shift and Delete.

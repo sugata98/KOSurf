@@ -58,13 +58,13 @@
   body.menu-open .menu { display: block; }
   .menu { height: calc(100% - 112px); overflow-y: auto; overflow-wrap: anywhere; }
 
-  .menu .about { padding: 32px 0 24px; border-bottom: var(--line) solid var(--ink); }
-  .menu .about .title { font-weight: 700; font-size: 40px; line-height: 1.2; }
-  .menu .about .where {
-    font-size: var(--small);
-    color: var(--quiet);
-    overflow-wrap: anywhere;
-    margin-top: 8px;
+  .menu .about { padding-top: 40px; }
+  .menu .about .title {
+    font: 600 48px/1.2 Literata, Georgia, serif;
+    overflow: hidden;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
   }
   .go { padding: 24px 0 32px; border-bottom: var(--line) solid var(--ink); }
   .go label { display: block; font-size: var(--small); color: var(--quiet); margin-bottom: 12px; }
@@ -75,27 +75,30 @@
     min-height: var(--target);
     padding: 0 var(--gap);
     border: var(--line) solid var(--ink);
-    border-radius: 0;
+    border-radius: 18px;
     background: var(--paper);
     color: var(--ink);
   }
   .go input::placeholder { color: var(--quiet); }
   .go input:focus { outline: 4px solid var(--ink); outline-offset: 0; }
-  .go button { padding: 0 32px; border: var(--line) solid var(--ink); font-weight: 700; }
+  .go button { border-radius: 18px; padding: 0 32px; border: var(--line) solid var(--ink); font-weight: 700; }
   body.typing .menu ul, body.typing .menu .about { display: none; }
   body.typing .go .field { grid-template-columns: 1fr; }
   body.typing .go .field button { display: none; }
   .menu ul { list-style: none; margin: 0; padding: 0; }
   .menu li { border-bottom: var(--line) solid var(--rule); }
   .menu li button {
-    display: block;
+    display: flex;
+    align-items: center;
+    gap: 28px;
     width: 100%;
     text-align: left;
     padding: 0 var(--gap);
     min-height: 112px;
   }
-  .menu li.leave { border-bottom: 0; margin-top: 48px; }
-  .menu li.leave button { border: var(--line) solid var(--ink); }
+  .menu li svg.icon { stroke-width: 3.5; stroke-linecap: round; stroke-linejoin: round; width: 42px; height: 42px; }
+  .menu li.leave { border-bottom: 0; margin-top: 24px; }
+  .menu li.leave button { border-radius: 18px; border: var(--line) solid var(--ink); }
 </style>
 </head>
 <body>
@@ -124,10 +127,9 @@
     </button>
   </nav>
 
-  <div class="menu" role="menu">
+  <div class="menu" role="region" aria-label="Page options">
     <div class="about">
       <div class="title" id="menu-title"></div>
-      <div class="where" id="menu-url"></div>
     </div>
     <form class="go" id="go" autocomplete="off">
       <label for="address">Open an address</label>
@@ -139,12 +141,12 @@
     </form>
     <div class="keyboard" id="keyboard" role="group" aria-label="Keyboard" hidden></div>
     <ul id="items">
-      <li><button data-command="reload" id="reload">Reload page</button></li>
-      <li><button data-command="library">Library</button></li>
-      <li><button data-command="fullscreen">Full screen</button></li>
-      <li><button data-command="rotate">Rotate screen</button></li>
-      <li><button data-command="clean">Clear ghosting</button></li>
-      <li class="leave"><button data-command="exit">Close kosurf</button></li>
+      <li><button data-command="reload" id="reload"><svg class="icon reload-icon" viewBox="0 0 48 48" aria-hidden="true"><path d="M40 19a17 17 0 1 0 0 11M40 6v13H27"/></svg><svg class="icon stop-icon" viewBox="0 0 48 48" aria-hidden="true"><path d="M11 11l26 26M11 37l26-26"/></svg><span>Reload page</span></button></li>
+      <li><button data-command="library"><svg class="icon" viewBox="0 0 48 48" aria-hidden="true"><path d="M7 8h9v32H7zM23 8v32M31 10l10 29"/></svg>Library</button></li>
+      <li><button data-command="fullscreen"><svg class="icon" viewBox="0 0 48 48" aria-hidden="true"><path d="M8 20V8h12M28 8h12v12M40 28v12H28M20 40H8V28"/></svg>Full screen</button></li>
+      <li><button data-command="rotate"><svg class="icon" viewBox="0 0 48 48" aria-hidden="true"><path d="M13 14H5V6M5 14a20 20 0 0 1 35 0M35 34h8v8M43 34a20 20 0 0 1-35 0M16 13h16v22H16z"/></svg>Rotate screen</button></li>
+      <li><button data-command="clean"><svg class="icon" viewBox="0 0 48 48" aria-hidden="true"><path d="M18 7Q18 25 3 26Q18 27 18 44Q19 27 34 26Q19 25 18 7ZM36 4v12M30 10h12"/></svg>Clear ghosting</button></li>
+      <li class="leave"><button data-command="exit"><svg class="icon" viewBox="0 0 48 48" aria-hidden="true"><path d="M19 6H7v36h12M16 24h26M31 13l11 11-11 11"/></svg>Close kosurf</button></li>
     </ul>
   </div>
   <script src="bridge.js"></script>
