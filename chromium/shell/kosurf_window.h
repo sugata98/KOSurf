@@ -27,7 +27,7 @@ class ShellPlatformDataAura;
 
 namespace kosurf {
 
-class KosurfWindow : public content::ShellPlatformDelegate,
+class ReaderWindow : public content::ShellPlatformDelegate,
                      public Toolbar::Delegate,
                      public PageKeys::Delegate,
                      public PageKeyboard::Delegate,
@@ -36,10 +36,10 @@ class KosurfWindow : public content::ShellPlatformDelegate,
   // Toolbar height in DIPs (112 px at the default scale; see DESIGN.md).
   static constexpr int kToolbarHeight = 112;
 
-  KosurfWindow();
-  KosurfWindow(const KosurfWindow&) = delete;
-  KosurfWindow& operator=(const KosurfWindow&) = delete;
-  ~KosurfWindow() override;
+  ReaderWindow();
+  ReaderWindow(const ReaderWindow&) = delete;
+  ReaderWindow& operator=(const ReaderWindow&) = delete;
+  ~ReaderWindow() override;
 
   // content::ShellPlatformDelegate:
   void Initialize(const gfx::Size& default_window_size) override;
@@ -108,7 +108,7 @@ class KosurfWindow : public content::ShellPlatformDelegate,
   bool menu_open_ = false;
   bool handing_back_ = false;
 
-  base::WeakPtrFactory<KosurfWindow> weak_factory_{this};
+  base::WeakPtrFactory<ReaderWindow> weak_factory_{this};
 };
 
 }  // namespace kosurf
