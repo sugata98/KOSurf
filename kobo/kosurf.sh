@@ -38,6 +38,12 @@ rm -f "${DATA}/handoff"
 [ -f "${DATA}/kosurf.log" ] && mv -f "${DATA}/kosurf.log" "${DATA}/kosurf.old.log"
 
 export KOSURF_EINK_LIB="${KOSURF_DIR}/libkosurf-eink.so"
+# Use greyscale partials for motion, then a colour flash on Kaleido.
+export KOSURF_EINK_FLASH_AREA="${KOSURF_EINK_FLASH_AREA:-45}"
+export KOSURF_EINK_FAST="${KOSURF_EINK_FAST:-GL16}"
+export KOSURF_EINK_QUALITY="${KOSURF_EINK_QUALITY:-GC16}"
+export KOSURF_EINK_SETTLE_MS="${KOSURF_EINK_SETTLE_MS:-650}"
+export KOSURF_EINK_FULL_EVERY="${KOSURF_EINK_FULL_EVERY:-5}"
 unset LD_PRELOAD LD_LIBRARY_PATH
 export FONTCONFIG_FILE="${KOSURF_DIR}/fonts/fonts.conf"
 export TMPDIR="${DATA}/tmp"

@@ -11,7 +11,8 @@
  *       AUTO, DU, DU4, A2, GL16, GL16_FAST, GC16, GC16_FAST, REAGL,
  *       GCC16, GLRC16
  *   KOSURF_EINK_FAST_DITHER    none (default) or ordered
- *   KOSURF_EINK_FULL_EVERY     refreshes between full flashes (0 = never)
+ *   KOSURF_EINK_FULL_EVERY     periodic refresh count (0 disables count)
+ *   KOSURF_EINK_FLASH_AREA     percent of panel triggering a settled flash
  *   KOSURF_EINK_FRAME_MS       fastest refresh interval while scrolling
  *   KOSURF_EINK_SETTLE_MS      quiet time before ghosting is cleaned
  *   KOSURF_EINK_DEBUG=1        log every refresh to stderr
@@ -145,6 +146,8 @@ KE_EXPORT int kosurf_eink_open(int fb_fd) {
 
   ke_config config;
   ke_config_default(&config);
+  config.flash_percent =
+      int_from_env("KOSURF_EINK_FLASH_AREA", 0, 0, 100);
   config.full_every =
       int_from_env("KOSURF_EINK_FULL_EVERY", config.full_every, 0, 1000);
   config.frame_ms =
