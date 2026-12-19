@@ -1,0 +1,118 @@
+-- Copyright (C) 2026 Sugata Roy
+-- SPDX-License-Identifier: GPL-3.0-or-later
+--
+-- The parts of the kosurf launcher that do not need KOReader's interface:
+-- building the command, handing the input devices over and back, and
+-- reading the note kosurf leaves when it closes. Kept apart so they can be
+-- tested on a computer (spec/kosurf_launcher_spec.lua).
+
+local Launcher = {}
+
+Launcher.DEFAULT_DIR = "/mnt/onboard/.adds/kosurf"
+
+-- One shell word, whatever the text holds.
+function Launcher.quote(text)
+    return "'" .. tostring(text):gsub("'", "'\\''") .. "'"
+end
+
+-- KOReader counts rotation in quarter turns clockwise (0 to 3); kosurf in
+-- degrees.
+function Launcher.degrees(rotation_mode)
+    local mode = tonumber(rotation_mode) or 0
+    return (math.floor(mode) % 4) * 90
+end
+
+-- What the user typed, made into an address: a scheme is added when there
+-- is none; nothing that is only spaces.
+function Launcher.address(text)
+    if type(text) ~= "string" then return nil end
+    text = text:match("^%s*(.-)%s*$")
+    if text == "" or text:find("%s") then return nil end
+    if not text:find("^%a[%w+.-]*:") then
+        text = "https://" .. text
+    end
+    return text
+end
+
+-- The command that runs kosurf and waits for it. `url` may be nil (the
+-- library).
+function Launcher.command(dir, url, rotation_mode)
+    local parts = {
+        "KOSURF_ROTATION=" .. Launcher.degrees(rotation_mode),
+        "sh", Launcher.quote(dir .. "/kosurf.sh"),
+    }
+    if url then
+        table.insert(parts, Launcher.quote(url))
+    end
+    return table.concat(parts, " ")
+end
+
+-- os.execute returns differently in Lua 5.1/LuaJIT (a number) and 5.2+
+-- (ok, "exit", code). Gives the exit code.
+function Launcher.exit_code(a, _, c)
+    if type(a) == "number" then
+        -- 5.1 gives the raw wait status.
+        if a > 255 then return math.floor(a / 256) end
+        return a
+    end
+    if a == true then return 0 end
+    return tonumber(c) or 1
+end
+
+-- The note kosurf leaves in data/handoff: "reason=sleep" or "reason=exit",
+-- and the page you were on as "url=...".
+function Launcher.parse_handoff(text)
+    local note = {}
+    if type(text) ~= "string" then return note end
+    for line in text:gmatch("[^\n]+") do
+        local key, value = line:match("^(%a+)=(.*)$")
+        if key == "reason" and (value == "sleep" or value == "exit") then
+            note.reason = value
+        elseif key == "url" and value:find("^%a[%w+.-]*:") then
+            note.url = value
+        end
+    end
+    return note
+end
+
+-- KOReader keeps its input devices grabbed, so nothing else receives a
+-- touch or a button. Close the real devices (not its internal ones) so
+-- kosurf can open them, and remember them to reopen afterwards. Returns
+-- nil and a reason if this KOReader keeps its devices some other way.
+function Launcher.release_input(input, device)
+    local opened = input and input.opened_devices
+    if type(opened) ~= "table" then
+        return nil, "unknown input layout"
+    end
+    local released = {}
+    for path, fd in pairs(opened) do
+        if type(path) == "string" and path:find("^/dev/input/") then
+            table.insert(released, {
+                path = path,
+                ntx = device ~= nil and device.ntx_fd ~= nil and device.ntx_fd == fd,
+            })
+        end
+    end
+    table.sort(released, function(a, b) return a.path < b.path end)
+    for _, entry in ipairs(released) do
+        input:close(entry.path)
+    end
+    return released
+end
+
+-- Opens the devices again, as KOReader had them. Returns the paths that
+-- could not be opened.
+function Launcher.reacquire_input(input, device, released)
+    local failed = {}
+    for _, entry in ipairs(released or {}) do
+        local ok, fd = pcall(input.open, input, entry.path)
+        if ok and fd then
+            if entry.ntx and device then device.ntx_fd = fd end
+        else
+            table.insert(failed, entry.path)
+        end
+    end
+    return failed
+end
+
+return Launcher

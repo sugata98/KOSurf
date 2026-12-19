@@ -1,0 +1,70 @@
+#!/bin/sh
+# Copyright (C) 2026 Sugata Roy
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Starts kosurf on a Kobo and waits for it to close. Run by the KOReader
+# plugin, which has already let go of the screen and the buttons.
+#
+#   kosurf.sh [address]
+#
+# With no address kosurf opens the library. When kosurf closes because the
+# power button was pressed it leaves data/handoff behind (reason=sleep, and
+# url= the page you were on) for the launcher to act on.
+#
+# Settings come from the environment, so the launcher can pass them:
+#   KOSURF_ROTATION   0, 90, 180 or 270 (degrees clockwise)
+#   KOSURF_LIBRARY    folder of saved pages (default /mnt/onboard/kosurf)
+#   KOSURF_EINK_*     refresh settings, read by libkosurf-eink (docs/DESIGN.md)
+
+KOSURF_DIR="${KOSURF_DIR:-$(cd "$(dirname "$0")" && pwd)}"
+DATA="${KOSURF_DIR}/data"
+LIBRARY="${KOSURF_LIBRARY:-/mnt/onboard/kosurf}"
+ROTATION="${KOSURF_ROTATION:-0}"
+
+case "${ROTATION}" in
+  0|90|180|270) ;;
+  *) ROTATION=0 ;;
+esac
+
+if [ ! -x "${KOSURF_DIR}/kosurf" ]; then
+  echo "kosurf: ${KOSURF_DIR}/kosurf is missing" >&2
+  exit 127
+fi
+
+mkdir -p "${DATA}" "${DATA}/profile" "${DATA}/tmp" "${LIBRARY}"
+rm -f "${DATA}/handoff"
+
+# Keep the last run's log for when something goes wrong.
+[ -f "${DATA}/kosurf.log" ] && mv -f "${DATA}/kosurf.log" "${DATA}/kosurf.old.log"
+
+export KOSURF_EINK_LIB="${KOSURF_DIR}/libkosurf-eink.so"
+export LD_LIBRARY_PATH="${KOSURF_DIR}/lib${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
+export TMPDIR="${DATA}/tmp"
+export HOME="${DATA}"
+# Fonts kosurf ships with, for its own pages and for the web.
+[ -d "${KOSURF_DIR}/fonts" ] && export FONTCONFIG_PATH="${KOSURF_DIR}/fonts"
+
+cd "${KOSURF_DIR}" || exit 1
+
+# The address is passed as one argument and never read by the shell.
+if [ -n "$1" ]; then
+  ./kosurf \
+    --user-data-dir="${DATA}/profile" \
+    --kosurf-data="${DATA}" \
+    --kosurf-library="${LIBRARY}" \
+    --kosurf-rotation="${ROTATION}" \
+    -- "$1" >"${DATA}/kosurf.log" 2>&1
+else
+  ./kosurf \
+    --user-data-dir="${DATA}/profile" \
+    --kosurf-data="${DATA}" \
+    --kosurf-library="${LIBRARY}" \
+    --kosurf-rotation="${ROTATION}" \
+    >"${DATA}/kosurf.log" 2>&1
+fi
+status=$?
+
+# Make sure positions and the handoff note are on the storage before the
+# device sleeps or someone plugs in USB.
+sync
+exit "${status}"

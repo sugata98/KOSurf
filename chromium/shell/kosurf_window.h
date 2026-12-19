@@ -71,6 +71,7 @@ class KosurfWindow : public content::ShellPlatformDelegate,
   bool IsFullscreen() const override;
   void ExitFullscreen() override;
   void OnPageScrolled() override;
+  void OnPowerKey() override;
 
   // PageKeyboard::Delegate:
   void OnPageKeyboardVisibilityChanged(bool visible) override;
@@ -86,6 +87,8 @@ class KosurfWindow : public content::ShellPlatformDelegate,
   void Layout();
   void UpdateToolbar();
   void CloseAll();
+  // Leaves a note for the launcher (see kobo/README.md), then closes.
+  void HandBack(const std::string& reason, const GURL& url);
   void SetMenuOpen(bool open);
   void SetFullscreen(bool fullscreen);
   content::WebContents* active_contents() const;
@@ -103,6 +106,7 @@ class KosurfWindow : public content::ShellPlatformDelegate,
 
   bool fullscreen_ = false;
   bool menu_open_ = false;
+  bool handing_back_ = false;
 
   base::WeakPtrFactory<KosurfWindow> weak_factory_{this};
 };

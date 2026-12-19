@@ -1,0 +1,86 @@
+-- Copyright (C) 2026 Sugata Roy
+-- SPDX-License-Identifier: GPL-3.0-or-later
+--
+-- Tests for kosurf_launcher.lua, without KOReader. Run from the plugin
+-- folder:  luajit spec/kosurf_launcher_spec.lua
+
+package.path = "./?.lua;" .. package.path
+local L = require("kosurf_launcher")
+
+local failures, count = 0, 0
+local function check(name, got, want)
+    count = count + 1
+    if got ~= want then
+        failures = failures + 1
+        print(("FAIL %s\n  got:  %s\n  want: %s"):format(name, tostring(got), tostring(want)))
+    end
+end
+
+-- Shell quoting survives anything a page address can hold.
+check("quote plain", L.quote("https://a.b/c"), "'https://a.b/c'")
+check("quote apostrophe", L.quote("a'b"), [['a'\''b']])
+check("quote expansion", L.quote("$(reboot)`x`;&|"), "'$(reboot)`x`;&|'")
+
+check("degrees 0", L.degrees(0), 0)
+check("degrees 1", L.degrees(1), 90)
+check("degrees 3", L.degrees(3), 270)
+check("degrees odd", L.degrees("x"), 0)
+check("degrees wrap", L.degrees(5), 90)
+
+check("address bare", L.address("  claude.ai/public/artifacts/x "), "https://claude.ai/public/artifacts/x")
+check("address scheme kept", L.address("http://example.com"), "http://example.com")
+check("address file", L.address("file:///mnt/onboard/kosurf/a.html"), "file:///mnt/onboard/kosurf/a.html")
+check("address empty", L.address("   "), nil)
+check("address spaces inside", L.address("two words"), nil)
+
+check("command library", L.command("/k", nil, 0), "KOSURF_ROTATION=0 sh '/k/kosurf.sh'")
+check("command url", L.command("/mnt/onboard/.adds/kosurf", "https://x.y/a'b", 1),
+      [[KOSURF_ROTATION=90 sh '/mnt/onboard/.adds/kosurf/kosurf.sh' 'https://x.y/a'\''b']])
+
+check("exit 5.1 ok", L.exit_code(0), 0)
+check("exit 5.1 status", L.exit_code(3 * 256), 3)
+check("exit 5.2 ok", L.exit_code(true, "exit", 0), 0)
+check("exit 5.2 fail", L.exit_code(nil, "exit", 127), 127)
+
+local note = L.parse_handoff("reason=sleep\nurl=https://claude.ai/x?y=1#z\n")
+check("handoff reason", note.reason, "sleep")
+check("handoff url", note.url, "https://claude.ai/x?y=1#z")
+note = L.parse_handoff("reason=reboot\nurl=javascript\nnoise\n")
+check("handoff bad reason", note.reason, nil)
+check("handoff bad url", note.url, nil)
+check("handoff none", next(L.parse_handoff(nil)), nil)
+
+-- Handing input over and back, with a stand-in for KOReader's Input.
+local log = {}
+local input = { opened_devices = {
+    ["/dev/input/event0"] = 10, ["/dev/input/event1"] = 11, ["fake_events"] = 12,
+} }
+function input:close(path) table.insert(log, "close " .. path); self.opened_devices[path] = nil end
+local next_fd = 20
+function input:open(path)
+    if path == "/dev/input/event9" then error("no such device") end
+    table.insert(log, "open " .. path); next_fd = next_fd + 1
+    self.opened_devices[path] = next_fd; return next_fd
+end
+local device = { ntx_fd = 10 }
+
+local released = L.release_input(input, device)
+check("released count", #released, 2)
+check("released order", log[1] .. "|" .. log[2], "close /dev/input/event0|close /dev/input/event1")
+check("kept internal", input.opened_devices["fake_events"], 12)
+check("ntx noted", released[1].ntx, true)
+
+local failed = L.reacquire_input(input, device, released)
+check("reopened", #failed, 0)
+check("ntx updated", device.ntx_fd, 21)
+check("touch reopened", input.opened_devices["/dev/input/event1"], 22)
+
+failed = L.reacquire_input(input, device, { { path = "/dev/input/event9" } })
+check("reopen failure reported", failed[1], "/dev/input/event9")
+
+local none, why = L.release_input({}, device)
+check("unknown layout", none, nil)
+check("unknown layout reason", why, "unknown input layout")
+
+print(("%d checks, %d failed"):format(count, failures))
+os.exit(failures == 0 and 0 or 1)

@@ -50,6 +50,12 @@ void PageKeys::OnKeyEvent(ui::KeyEvent* event) {
               << (event->type() == ui::EventType::kKeyPressed ? " down"
                                                                : " up");
   }
+  if (event->key_code() == ui::VKEY_POWER) {
+    if (event->type() == ui::EventType::kKeyPressed)
+      delegate_->OnPowerKey();
+    event->SetHandled();
+    return;
+  }
   const int direction = Direction(event->key_code());
   if (!direction)
     return;

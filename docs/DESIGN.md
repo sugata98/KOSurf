@@ -91,8 +91,18 @@ FBInk's documentation and KOReader's documentation.
      device can suspend; on wake, reopen at the saved position.
    - Package: one zip that unpacks onto the Kobo's storage, containing the
      browser, its resources, `libkosurf-eink.so`, licences and notices.
-6. **`koreader/kosurf.koplugin`** — menu entry to launch kosurf, open the
-   library or a URL, and set refresh preferences.
+6. **`koreader/kosurf.koplugin`** — Tools › kosurf: Library, Continue on
+   (the last site read) and Open an address, with KOReader's own keyboard.
+   Web addresses wait for Wi-Fi through KOReader's network manager; an
+   option turns Wi-Fi off again when kosurf closes. The plugin closes the
+   input devices KOReader has grabbed (not its internal event source), runs
+   `kobo/kosurf.sh` with KOReader's rotation and waits, then reopens them
+   (restarting KOReader if it cannot) and redraws in full. kosurf's power
+   button and Close kosurf leave `data/handoff` (`reason=sleep|exit`,
+   `url=`); on sleep the plugin suspends the Kobo the usual way and reopens
+   kosurf on the same page on waking. Details in `kobo/README.md`. Refresh
+   preferences are still set through `KOSURF_EINK_*` in the environment;
+   a settings screen is to come.
 
 ## Interface design
 

@@ -26,7 +26,10 @@ constexpr char kFileName[] = "positions.json";
 constexpr base::TimeDelta kWriteDelay = base::Seconds(2);
 constexpr size_t kMaxFileBytes = 4 * 1024 * 1024;
 
-base::FilePath DataDir() {
+}  // namespace
+
+// static
+base::FilePath Positions::DataDir() {
   const auto* cmd = base::CommandLine::ForCurrentProcess();
   if (cmd->HasSwitch("kosurf-data"))
     return cmd->GetSwitchValuePath("kosurf-data");
@@ -34,8 +37,6 @@ base::FilePath DataDir() {
   base::PathService::Get(base::DIR_EXE, &exe_dir);
   return exe_dir.Append("data");
 }
-
-}  // namespace
 
 // static
 Positions& Positions::Get() {
