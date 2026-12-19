@@ -1,0 +1,75 @@
+# Copyright (C) 2026 Sugata Roy
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# The kosurf reader shell. Copied to //kosurf/shell by
+# tools/apply-chromium.sh. Built on content_shell, which GN marks test-only,
+# so these targets are test-only too; that changes nothing at run time.
+
+import("//testing/test.gni")
+
+source_set("shell") {
+  testonly = true
+  visibility = [ ":*" ]
+  sources = [
+    "kosurf_browser_client.cc",
+    "kosurf_browser_client.h",
+    "kosurf_main_delegate.cc",
+    "kosurf_main_delegate.h",
+    "kosurf_window.cc",
+    "kosurf_window.h",
+    "library.cc",
+    "library.h",
+    "page_keys.cc",
+    "page_keys.h",
+    "toolbar.cc",
+    "toolbar.h",
+  ]
+  public_deps = [
+    ":ui",
+    "//base",
+    "//content/public/app",
+    "//content/public/browser",
+    "//content/public/common",
+    "//content/shell:content_shell_app",
+    "//content/shell:content_shell_lib",
+    "//content/shell:pak",
+    "//net",
+    "//ui/aura",
+    "//ui/events",
+    "//ui/gfx/geometry",
+    "//ui/ozone/platform/kosurf",
+    "//url",
+  ]
+}
+
+executable("kosurf") {
+  testonly = true
+  sources = [ "kosurf_main.cc" ]
+  deps = [
+    ":shell",
+    "//content/public/app",
+  ]
+}
+
+test("kosurf_shell_unittests") {
+  sources = [ "shell_unittest.cc" ]
+  deps = [
+    ":shell",
+    "//base",
+    "//base/test:run_all_unittests",
+    "//base/test:test_support",
+    "//testing/gtest",
+  ]
+}
+
+# The pages kosurf draws itself, next to the executable in ui/.
+copy("ui") {
+  sources = [
+    "ui/kosurf.css",
+    "ui/library.html",
+    "ui/library.js",
+    "ui/toolbar.html",
+    "ui/toolbar.js",
+  ]
+  outputs = [ "$root_out_dir/ui/{{source_file_part}}" ]
+}

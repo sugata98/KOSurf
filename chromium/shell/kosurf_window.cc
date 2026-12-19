@@ -1,0 +1,283 @@
+// Copyright (C) 2026 Sugata Roy
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "kosurf/shell/kosurf_window.h"
+
+#include <algorithm>
+
+#include "base/strings/utf_string_conversions.h"
+#include "content/public/browser/navigation_controller.h"
+#include "content/public/browser/render_frame_host.h"
+#include "content/public/browser/web_contents.h"
+#include "content/public/common/isolated_world_ids.h"
+#include "content/shell/browser/shell.h"
+#include "content/shell/browser/shell_platform_data_aura.h"
+#include "kosurf/shell/library.h"
+#include "ui/aura/window.h"
+#include "ui/aura/window_tree_host.h"
+#include "ui/ozone/platform/kosurf/kosurf_display.h"
+
+namespace kosurf {
+
+namespace {
+
+// Scrolls the element a reader would expect: the scrollable box under the
+// middle of the screen, or the page itself. Leaves 10% of the old screen
+// visible so the eye can find its place.
+constexpr char kTurnPage[] = R"JS((function(d) {
+  var page = document.scrollingElement || document.body;
+  function scrolls(el) {
+    if (!el || el.scrollHeight <= el.clientHeight + 1) return false;
+    if (el === page) return true;
+    var y = getComputedStyle(el).overflowY;
+    return y === 'auto' || y === 'scroll';
+  }
+  var el = document.elementFromPoint(innerWidth / 2, innerHeight / 2);
+  while (el && !scrolls(el)) el = el.parentElement;
+  el = el || page;
+  var h = (el === page ? innerHeight : el.clientHeight) * 0.9;
+  el.scrollBy({top: d * h, behavior: 'instant'});
+}))JS";
+
+}  // namespace
+
+KosurfWindow::KosurfWindow() = default;
+
+KosurfWindow::~KosurfWindow() {
+  page_keys_.reset();
+  toolbar_.reset();
+  if (container_)
+    container_->RemoveObserver(this);
+  container_.reset();
+  platform_.reset();
+}
+
+void KosurfWindow::Initialize(const gfx::Size& default_window_size) {
+  // The ozone window always fills the panel, whatever size is asked for.
+  platform_ = std::make_unique<content::ShellPlatformDataAura>(LogicalSize());
+  aura::Window* root = platform_->host()->window();
+
+  container_ = std::make_unique<aura::Window>(nullptr);
+  container_->Init(ui::LAYER_NOT_DRAWN);
+  container_->set_owned_by_parent(false);
+  container_->AddObserver(this);
+  root->AddChild(container_.get());  // Sized to the root by its layout.
+  container_->Show();
+
+  page_keys_ = std::make_unique<PageKeys>(root, this);
+  platform_->ShowWindow();
+}
+
+void KosurfWindow::CreatePlatformWindow(content::Shell* shell,
+                                        const gfx::Size& initial_size) {
+  shells_.push_back(shell);
+}
+
+void KosurfWindow::CleanUp(content::Shell* shell) {
+  std::erase(shells_, shell);
+  if (content::WebContents* contents = active_contents()) {
+    aura::Window* view = contents->GetNativeView();
+    view->Show();
+    Layout();
+  }
+  UpdateToolbar();
+}
+
+void KosurfWindow::SetContents(content::Shell* shell) {
+  // Bring this shell to the front.
+  std::erase(shells_, shell);
+  shells_.push_back(shell);
+
+  if (!toolbar_) {
+    toolbar_ = std::make_unique<Toolbar>(
+        shell->web_contents()->GetBrowserContext(), this);
+    container_->AddChild(toolbar_->native_view());
+    toolbar_->native_view()->Show();
+  }
+
+  for (content::Shell* other : shells_) {
+    if (other != shell && other->web_contents())
+      other->web_contents()->GetNativeView()->Hide();
+  }
+  aura::Window* view = shell->web_contents()->GetNativeView();
+  if (view->parent() != container_.get())
+    container_->AddChild(view);
+  // Keep the toolbar above the page so its menu can cover it.
+  container_->StackChildAtTop(toolbar_->native_view());
+  view->Show();
+  shell->web_contents()->Focus();
+  Layout();
+  UpdateToolbar();
+}
+
+void KosurfWindow::ResizeWebContent(content::Shell* shell,
+                                    const gfx::Size& content_size) {
+  // Sizes follow the panel and the toolbar; requests are ignored.
+}
+
+void KosurfWindow::EnableUIControl(content::Shell* shell,
+                                   UIControl control,
+                                   bool is_enabled) {
+  UpdateToolbar();
+}
+
+void KosurfWindow::SetAddressBarURL(content::Shell* shell, const GURL& url) {
+  UpdateToolbar();
+}
+
+void KosurfWindow::SetIsLoading(content::Shell* shell, bool loading) {
+  UpdateToolbar();
+}
+
+void KosurfWindow::SetTitle(content::Shell* shell,
+                            const std::u16string& title) {
+  UpdateToolbar();
+}
+
+void KosurfWindow::MainFrameCreated(content::Shell* shell,
+                                    content::RenderFrameHost* main_frame) {}
+
+std::unique_ptr<content::JavaScriptDialogManager>
+KosurfWindow::CreateJavaScriptDialogManager(content::Shell* shell) {
+  return nullptr;  // content_shell's own manager is used.
+}
+
+bool KosurfWindow::DestroyShell(content::Shell* shell) {
+  return false;  // Let the shell destroy itself.
+}
+
+gfx::NativeWindow KosurfWindow::GetNativeWindow(content::Shell* shell) {
+  return platform_->host()->window();
+}
+
+content::WebContents* KosurfWindow::active_contents() const {
+  for (auto it = shells_.rbegin(); it != shells_.rend(); ++it) {
+    if ((*it)->web_contents())
+      return (*it)->web_contents();
+  }
+  return nullptr;
+}
+
+void KosurfWindow::Layout() {
+  if (!container_)
+    return;
+  const gfx::Rect area(container_->bounds().size());
+  int top = 0;
+  if (toolbar_) {
+    aura::Window* bar = toolbar_->native_view();
+    if (menu_open_) {
+      bar->SetBounds(area);
+      bar->Show();
+    } else if (fullscreen_) {
+      bar->Hide();
+    } else {
+      top = std::min(kToolbarHeight, area.height());
+      bar->SetBounds(gfx::Rect(0, 0, area.width(), top));
+      bar->Show();
+    }
+  }
+  if (content::WebContents* contents = active_contents()) {
+    contents->GetNativeView()->SetBounds(
+        gfx::Rect(0, top, area.width(), area.height() - top));
+  }
+}
+
+void KosurfWindow::UpdateToolbar() {
+  if (!toolbar_)
+    return;
+  Toolbar::State state;
+  state.menu_open = menu_open_;
+  if (content::WebContents* contents = active_contents()) {
+    state.title = contents->GetTitle();
+    state.url = contents->GetVisibleURL();
+    state.can_go_back = contents->GetController().CanGoBack();
+    state.can_go_forward = contents->GetController().CanGoForward();
+    state.loading = contents->IsLoading();
+  }
+  toolbar_->SetState(state);
+}
+
+void KosurfWindow::SetMenuOpen(bool open) {
+  if (menu_open_ == open)
+    return;
+  menu_open_ = open;
+  Layout();
+  UpdateToolbar();
+  if (!open)
+    RequestCleanRefresh(/*full=*/false);  // Leave no ghost of the menu.
+}
+
+void KosurfWindow::SetFullscreen(bool fullscreen) {
+  if (fullscreen_ == fullscreen)
+    return;
+  fullscreen_ = fullscreen;
+  menu_open_ = false;
+  Layout();
+  UpdateToolbar();
+}
+
+bool KosurfWindow::IsFullscreen() const {
+  return fullscreen_;
+}
+
+void KosurfWindow::ExitFullscreen() {
+  SetFullscreen(false);
+}
+
+void KosurfWindow::TurnPage(int direction) {
+  content::WebContents* contents = active_contents();
+  if (!contents || menu_open_)
+    return;
+  const std::string script =
+      std::string(kTurnPage) + (direction > 0 ? "(1)" : "(-1)");
+  contents->GetPrimaryMainFrame()->ExecuteJavaScriptInIsolatedWorld(
+      base::UTF8ToUTF16(script), base::NullCallback(),
+      content::ISOLATED_WORLD_ID_CONTENT_END);
+}
+
+void KosurfWindow::OnToolbarCommand(const std::string& command,
+                                    const std::string& argument) {
+  content::Shell* shell = shells_.empty() ? nullptr : shells_.back().get();
+  if (command == "menu") {
+    SetMenuOpen(argument != "close");
+    return;
+  }
+  // Every other command also closes the menu.
+  SetMenuOpen(false);
+  if (!shell)
+    return;
+  if (command == "back") {
+    shell->GoBackOrForward(-1);
+  } else if (command == "forward") {
+    shell->GoBackOrForward(1);
+  } else if (command == "reload") {
+    shell->Reload();
+  } else if (command == "stop") {
+    shell->Stop();
+  } else if (command == "go") {
+    GURL url(argument);
+    if (url.is_valid())
+      shell->LoadURL(url);
+  } else if (command == "library") {
+    shell->LoadURL(Library::Refresh());
+  } else if (command == "fullscreen") {
+    SetFullscreen(true);
+  } else if (command == "rotate") {
+    RotateClockwise();
+  } else if (command == "clean") {
+    RequestCleanRefresh(/*full=*/true);
+  } else if (command == "exit") {
+    for (content::Shell* s : std::vector<raw_ptr<content::Shell>>(shells_))
+      s->Close();
+  }
+}
+
+void KosurfWindow::OnWindowBoundsChanged(aura::Window* window,
+                                         const gfx::Rect& old_bounds,
+                                         const gfx::Rect& new_bounds,
+                                         ui::PropertyChangeReason reason) {
+  if (window == container_.get())
+    Layout();
+}
+
+}  // namespace kosurf

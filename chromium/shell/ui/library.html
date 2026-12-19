@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<!-- kosurf library. Copyright (C) 2026 Sugata Roy. GPL-3.0-or-later. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Library</title>
+<link rel="stylesheet" href="kosurf.css">
+<style>
+  /* A contents page: the library reads like the front of a book. */
+  main { padding: 56px var(--margin) var(--margin); max-width: 1200px; }
+
+  header { padding-bottom: 24px; border-bottom: var(--line) solid var(--ink); }
+  h1 { font-size: 56px; font-weight: 700; line-height: 1.1; margin: 0; }
+  header p { margin: 12px 0 0; font-size: var(--small); color: var(--quiet); }
+
+  ol { list-style: none; margin: 0; padding: 0; }
+  li { border-bottom: var(--line) solid var(--rule); }
+
+  a.row {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    column-gap: var(--gap);
+    align-items: baseline;
+    padding: 28px var(--gap) 24px;
+    min-height: 128px;
+  }
+  .title {
+    font-weight: 700;
+    overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .when { font-size: var(--small); color: var(--quiet); white-space: nowrap; }
+  .file { grid-column: 1 / -1; font-size: var(--small); color: var(--quiet); margin-top: 6px; }
+  a.row:active .when, a.row:active .file { color: var(--paper); }
+
+  /* Reading progress: a 2 px rule under the title, as long as the share read. */
+  .read {
+    grid-column: 1 / -1;
+    height: var(--line);
+    margin-top: 16px;
+    background: var(--ink);
+    width: 0;
+  }
+  a.row:active .read { background: var(--paper); }
+
+  .empty { padding: 64px 0; max-width: 30em; }
+  .empty h2 { font-size: 40px; margin: 0 0 16px; }
+  .empty p { margin: 0 0 16px; }
+  .empty code {
+    font: inherit;
+    font-size: 30px;
+    overflow-wrap: anywhere;
+    border-bottom: var(--line) solid var(--ink);
+  }
+</style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Library</h1>
+      <p id="count"></p>
+    </header>
+    <ol id="list"></ol>
+    <div class="empty" id="empty" hidden>
+      <h2>Nothing saved yet</h2>
+      <p>Save a page as an HTML file, then copy it to this folder on your Kobo:</p>
+      <p><code id="folder"></code></p>
+      <p>It appears here the next time you open the library.</p>
+    </div>
+  </main>
+  <script src="library-data.js"></script>
+  <script src="library.js"></script>
+</body>
+</html>
