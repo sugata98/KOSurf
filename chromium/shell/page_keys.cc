@@ -59,6 +59,11 @@ void PageKeys::OnKeyEvent(ui::KeyEvent* event) {
 }
 
 void PageKeys::OnGestureEvent(ui::GestureEvent* event) {
+  if (event->type() == ui::EventType::kGestureScrollEnd ||
+      event->type() == ui::EventType::kScrollFlingStart) {
+    delegate_->OnPageScrolled();
+    return;
+  }
   if (event->type() != ui::EventType::kGestureTap ||
       !delegate_->IsFullscreen()) {
     return;

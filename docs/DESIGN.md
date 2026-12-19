@@ -57,8 +57,19 @@ FBInk's documentation and KOReader's documentation.
    - Library page listing local HTML files under `/mnt/onboard/kosurf/`
      (or `--kosurf-library`), newest first. With no URL on the command line,
      kosurf opens here.
-   - Planned: reading position saved per URL and restored on reopen, which
-     also feeds the library's progress rule.
+   - Reading position is saved per page (URL without its fragment) in
+     `positions.json` in kosurf's data folder (`--kosurf-data`, by default
+     `data/` next to the executable), written atomically two seconds after
+     a change; the 1,000 most recently read pages are kept. A page is
+     measured, in an isolated script world, after a page turn or a touch
+     scroll once things are quiet for 1.5 s, when you leave it, when the
+     menu opens and before kosurf closes. What is kept is the element that
+     scrolls (the page, or the box under the middle of the screen, as many
+     generated pages scroll inside a box), how far it is scrolled, and the
+     share of the page seen so far. On reopening, kosurf scrolls back as far
+     as the page allows and keeps going for about three seconds while the
+     page builds itself, stopping as soon as you scroll. The share seen
+     feeds the library's progress.
    - The Kobo's keyboard belongs to Nickel and is not offered to other
      programs, and Chromium's own is ChromeOS-only, so kosurf draws its own
      (`ui/keyboard.js`, one component in two layouts). The address field

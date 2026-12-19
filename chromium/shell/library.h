@@ -23,14 +23,15 @@ class Library {
     std::string title;
     int64_t size = 0;
     double modified = 0;  // Seconds since the epoch.
+    double progress = -1;  // Share read, 0 to 1; -1 if never opened.
   };
 
   // Folder holding the pages kosurf draws itself (toolbar, library).
   static base::FilePath UiDir();
   static base::FilePath Folder();
 
-  // Scans the folder, rewrites library-data.js and returns the library
-  // page's URL. Blocking file access: call before the message loop runs or
+  // Scans the folder, adds how far each page has been read (Positions),
+  // rewrites library-data.js and returns the library page's URL. Blocking file access: call before the message loop runs or
   // from a task that may block.
   static GURL Refresh();
 

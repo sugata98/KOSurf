@@ -5,6 +5,7 @@
 
 #include <algorithm>
 
+#include "base/functional/bind.h"
 #include "base/strings/utf_string_conversions.h"
 #include "content/public/browser/navigation_controller.h"
 #include "content/public/browser/render_frame_host.h"
@@ -13,6 +14,7 @@
 #include "content/shell/browser/shell.h"
 #include "content/shell/browser/shell_platform_data_aura.h"
 #include "kosurf/shell/library.h"
+#include "kosurf/shell/positions.h"
 #include "ui/aura/window.h"
 #include "ui/aura/window_tree_host.h"
 #include "ui/ozone/platform/kosurf/kosurf_display.h"
@@ -44,6 +46,7 @@ constexpr char kTurnPage[] = R"JS((function(d) {
 KosurfWindow::KosurfWindow() = default;
 
 KosurfWindow::~KosurfWindow() {
+  reading_.reset();
   page_keyboard_.reset();
   page_keys_.reset();
   toolbar_.reset();
@@ -66,6 +69,7 @@ void KosurfWindow::Initialize(const gfx::Size& default_window_size) {
   container_->Show();
 
   page_keys_ = std::make_unique<PageKeys>(root, this);
+  reading_ = std::make_unique<Reading>();
   platform_->ShowWindow();
 }
 
@@ -76,6 +80,7 @@ void KosurfWindow::CreatePlatformWindow(content::Shell* shell,
 
 void KosurfWindow::CleanUp(content::Shell* shell) {
   std::erase(shells_, shell);
+  reading_->Track(active_contents());
   if (content::WebContents* contents = active_contents()) {
     aura::Window* view = contents->GetNativeView();
     view->Show();
@@ -111,6 +116,7 @@ void KosurfWindow::SetContents(content::Shell* shell) {
   container_->StackChildAtTop(toolbar_->native_view());
   view->Show();
   shell->web_contents()->Focus();
+  reading_->Track(shell->web_contents());
   Layout();
   UpdateToolbar();
 }
@@ -230,6 +236,8 @@ void KosurfWindow::SetMenuOpen(bool open) {
   if (menu_open_ == open)
     return;
   menu_open_ = open;
+  if (open)
+    reading_->SaveNow();  // You may be about to go elsewhere.
   Layout();
   UpdateToolbar();
   if (!open)
@@ -265,6 +273,17 @@ void KosurfWindow::TurnPage(int direction) {
   contents->GetPrimaryMainFrame()->ExecuteJavaScriptInIsolatedWorld(
       base::UTF8ToUTF16(script), base::NullCallback(),
       content::ISOLATED_WORLD_ID_CONTENT_END);
+  reading_->SaveSoon();
+}
+
+void KosurfWindow::OnPageScrolled() {
+  reading_->SaveSoon();
+}
+
+void KosurfWindow::CloseAll() {
+  Positions::Get().Flush();
+  for (content::Shell* s : std::vector<raw_ptr<content::Shell>>(shells_))
+    s->Close();
 }
 
 void KosurfWindow::OnToolbarCommand(const std::string& command,
@@ -299,8 +318,9 @@ void KosurfWindow::OnToolbarCommand(const std::string& command,
   } else if (command == "clean") {
     RequestCleanRefresh(/*full=*/true);
   } else if (command == "exit") {
-    for (content::Shell* s : std::vector<raw_ptr<content::Shell>>(shells_))
-      s->Close();
+    // Note where you stopped, then close.
+    reading_->SaveNow(base::BindOnce(&KosurfWindow::CloseAll,
+                                     weak_factory_.GetWeakPtr()));
   }
 }
 

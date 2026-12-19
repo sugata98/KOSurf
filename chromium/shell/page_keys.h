@@ -25,6 +25,8 @@ class PageKeys : public ui::EventHandler {
     virtual void TurnPage(int direction) = 0;
     virtual bool IsFullscreen() const = 0;
     virtual void ExitFullscreen() = 0;
+    // A scroll by touch has ended (or become a fling).
+    virtual void OnPageScrolled() = 0;
 
    protected:
     virtual ~Delegate() = default;
