@@ -47,9 +47,9 @@ constexpr char kTurnPage[] = R"JS((function(d) {
 
 }  // namespace
 
-KosurfWindow::KosurfWindow() = default;
+ReaderWindow::ReaderWindow() = default;
 
-KosurfWindow::~KosurfWindow() {
+ReaderWindow::~ReaderWindow() {
   reading_.reset();
   page_keyboard_.reset();
   page_keys_.reset();
@@ -60,7 +60,7 @@ KosurfWindow::~KosurfWindow() {
   platform_.reset();
 }
 
-void KosurfWindow::Initialize(const gfx::Size& default_window_size) {
+void ReaderWindow::Initialize(const gfx::Size& default_window_size) {
   // The ozone window always fills the panel, whatever size is asked for.
   platform_ = std::make_unique<content::ShellPlatformDataAura>(LogicalSize());
   aura::Window* root = platform_->host()->window();
@@ -77,12 +77,12 @@ void KosurfWindow::Initialize(const gfx::Size& default_window_size) {
   platform_->ShowWindow();
 }
 
-void KosurfWindow::CreatePlatformWindow(content::Shell* shell,
+void ReaderWindow::CreatePlatformWindow(content::Shell* shell,
                                         const gfx::Size& initial_size) {
   shells_.push_back(shell);
 }
 
-void KosurfWindow::CleanUp(content::Shell* shell) {
+void ReaderWindow::CleanUp(content::Shell* shell) {
   std::erase(shells_, shell);
   reading_->Track(active_contents());
   if (content::WebContents* contents = active_contents()) {
@@ -93,7 +93,7 @@ void KosurfWindow::CleanUp(content::Shell* shell) {
   UpdateToolbar();
 }
 
-void KosurfWindow::SetContents(content::Shell* shell) {
+void ReaderWindow::SetContents(content::Shell* shell) {
   // Bring this shell to the front.
   std::erase(shells_, shell);
   shells_.push_back(shell);
@@ -125,47 +125,47 @@ void KosurfWindow::SetContents(content::Shell* shell) {
   UpdateToolbar();
 }
 
-void KosurfWindow::ResizeWebContent(content::Shell* shell,
+void ReaderWindow::ResizeWebContent(content::Shell* shell,
                                     const gfx::Size& content_size) {
   // Sizes follow the panel and the toolbar; requests are ignored.
 }
 
-void KosurfWindow::EnableUIControl(content::Shell* shell,
+void ReaderWindow::EnableUIControl(content::Shell* shell,
                                    UIControl control,
                                    bool is_enabled) {
   UpdateToolbar();
 }
 
-void KosurfWindow::SetAddressBarURL(content::Shell* shell, const GURL& url) {
+void ReaderWindow::SetAddressBarURL(content::Shell* shell, const GURL& url) {
   UpdateToolbar();
 }
 
-void KosurfWindow::SetIsLoading(content::Shell* shell, bool loading) {
+void ReaderWindow::SetIsLoading(content::Shell* shell, bool loading) {
   UpdateToolbar();
 }
 
-void KosurfWindow::SetTitle(content::Shell* shell,
+void ReaderWindow::SetTitle(content::Shell* shell,
                             const std::u16string& title) {
   UpdateToolbar();
 }
 
-void KosurfWindow::MainFrameCreated(content::Shell* shell,
+void ReaderWindow::MainFrameCreated(content::Shell* shell,
                                     content::RenderFrameHost* main_frame) {}
 
 std::unique_ptr<content::JavaScriptDialogManager>
-KosurfWindow::CreateJavaScriptDialogManager(content::Shell* shell) {
+ReaderWindow::CreateJavaScriptDialogManager(content::Shell* shell) {
   return nullptr;  // content_shell's own manager is used.
 }
 
-bool KosurfWindow::DestroyShell(content::Shell* shell) {
+bool ReaderWindow::DestroyShell(content::Shell* shell) {
   return false;  // Let the shell destroy itself.
 }
 
-gfx::NativeWindow KosurfWindow::GetNativeWindow(content::Shell* shell) {
+gfx::NativeWindow ReaderWindow::GetNativeWindow(content::Shell* shell) {
   return platform_->host()->window();
 }
 
-content::WebContents* KosurfWindow::active_contents() const {
+content::WebContents* ReaderWindow::active_contents() const {
   for (auto it = shells_.rbegin(); it != shells_.rend(); ++it) {
     if ((*it)->web_contents())
       return (*it)->web_contents();
@@ -173,7 +173,7 @@ content::WebContents* KosurfWindow::active_contents() const {
   return nullptr;
 }
 
-void KosurfWindow::Layout() {
+void ReaderWindow::Layout() {
   if (!container_)
     return;
   const gfx::Rect area(container_->bounds().size());
@@ -211,17 +211,17 @@ void KosurfWindow::Layout() {
   }
 }
 
-void KosurfWindow::OnPageKeyboardVisibilityChanged(bool visible) {
+void ReaderWindow::OnPageKeyboardVisibilityChanged(bool visible) {
   Layout();
   if (!visible)
     RequestCleanRefresh(/*full=*/false);  // Leave no ghost of the keys.
 }
 
-content::WebContents* KosurfWindow::PageForKeyboard() {
+content::WebContents* ReaderWindow::PageForKeyboard() {
   return active_contents();
 }
 
-void KosurfWindow::UpdateToolbar() {
+void ReaderWindow::UpdateToolbar() {
   if (!toolbar_)
     return;
   Toolbar::State state;
@@ -236,7 +236,7 @@ void KosurfWindow::UpdateToolbar() {
   toolbar_->SetState(state);
 }
 
-void KosurfWindow::SetMenuOpen(bool open) {
+void ReaderWindow::SetMenuOpen(bool open) {
   if (menu_open_ == open)
     return;
   menu_open_ = open;
@@ -248,7 +248,7 @@ void KosurfWindow::SetMenuOpen(bool open) {
     RequestCleanRefresh(/*full=*/false);  // Leave no ghost of the menu.
 }
 
-void KosurfWindow::SetFullscreen(bool fullscreen) {
+void ReaderWindow::SetFullscreen(bool fullscreen) {
   // Full screen is for reading; it never hides a keyboard in use.
   if (fullscreen && page_keyboard_ && page_keyboard_->visible())
     page_keyboard_->Dismiss();
@@ -260,15 +260,15 @@ void KosurfWindow::SetFullscreen(bool fullscreen) {
   UpdateToolbar();
 }
 
-bool KosurfWindow::IsFullscreen() const {
+bool ReaderWindow::IsFullscreen() const {
   return fullscreen_;
 }
 
-void KosurfWindow::ExitFullscreen() {
+void ReaderWindow::ExitFullscreen() {
   SetFullscreen(false);
 }
 
-void KosurfWindow::TurnPage(int direction) {
+void ReaderWindow::TurnPage(int direction) {
   content::WebContents* contents = active_contents();
   if (!contents || menu_open_)
     return;
@@ -280,11 +280,11 @@ void KosurfWindow::TurnPage(int direction) {
   reading_->SaveSoon();
 }
 
-void KosurfWindow::OnPageScrolled() {
+void ReaderWindow::OnPageScrolled() {
   reading_->SaveSoon();
 }
 
-void KosurfWindow::OnPowerKey() {
+void ReaderWindow::OnPowerKey() {
   if (handing_back_)
     return;
   handing_back_ = true;
@@ -292,11 +292,11 @@ void KosurfWindow::OnPowerKey() {
   const GURL url = page ? page->GetLastCommittedURL() : GURL();
   // Note where you stopped, then let the launcher put the device to sleep
   // and bring you back here on waking.
-  reading_->SaveNow(base::BindOnce(&KosurfWindow::HandBack,
+  reading_->SaveNow(base::BindOnce(&ReaderWindow::HandBack,
                                    weak_factory_.GetWeakPtr(), "sleep", url));
 }
 
-void KosurfWindow::HandBack(const std::string& reason, const GURL& url) {
+void ReaderWindow::HandBack(const std::string& reason, const GURL& url) {
   std::string note = "reason=" + reason + "\n";
   if (Reading::ShouldTrack(url))
     note += "url=" + url.spec() + "\n";
@@ -312,16 +312,16 @@ void KosurfWindow::HandBack(const std::string& reason, const GURL& url) {
             }
           },
           note),
-      base::BindOnce(&KosurfWindow::CloseAll, weak_factory_.GetWeakPtr()));
+      base::BindOnce(&ReaderWindow::CloseAll, weak_factory_.GetWeakPtr()));
 }
 
-void KosurfWindow::CloseAll() {
+void ReaderWindow::CloseAll() {
   Positions::Get().Flush();
   for (content::Shell* s : std::vector<raw_ptr<content::Shell>>(shells_))
     s->Close();
 }
 
-void KosurfWindow::OnToolbarCommand(const std::string& command,
+void ReaderWindow::OnToolbarCommand(const std::string& command,
                                     const std::string& argument) {
   content::Shell* shell = shells_.empty() ? nullptr : shells_.back().get();
   if (command == "menu") {
@@ -360,12 +360,12 @@ void KosurfWindow::OnToolbarCommand(const std::string& command,
     handing_back_ = true;
     content::WebContents* page = active_contents();
     reading_->SaveNow(base::BindOnce(
-        &KosurfWindow::HandBack, weak_factory_.GetWeakPtr(), "exit",
+        &ReaderWindow::HandBack, weak_factory_.GetWeakPtr(), "exit",
         page ? page->GetLastCommittedURL() : GURL()));
   }
 }
 
-void KosurfWindow::OnWindowBoundsChanged(aura::Window* window,
+void ReaderWindow::OnWindowBoundsChanged(aura::Window* window,
                                          const gfx::Rect& old_bounds,
                                          const gfx::Rect& new_bounds,
                                          ui::PropertyChangeReason reason) {

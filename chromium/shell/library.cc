@@ -67,7 +67,7 @@ std::string Library::TitleFromHtml(const std::string& head) {
     return std::string();
   std::string title = head.substr(open + 1, close - open - 1);
   title = Unescape(std::string(
-      base::CollapseWhitespaceASCII(title, /*trim_sequences_with_line_breaks=*/true)));
+      base::CollapseWhitespaceASCII(title, /*trim_sequences_with_line_breaks=*/false)));
   return std::string(base::TrimWhitespaceASCII(title, base::TRIM_ALL));
 }
 

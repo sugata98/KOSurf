@@ -28,7 +28,7 @@ void KosurfBrowserMainParts::InitializeMessageLoopContext() {
 
 std::unique_ptr<content::ShellPlatformDelegate>
 KosurfBrowserMainParts::CreateShellPlatformDelegate() {
-  return std::make_unique<KosurfWindow>();
+  return std::make_unique<ReaderWindow>();
 }
 
 KosurfBrowserClient::KosurfBrowserClient() = default;

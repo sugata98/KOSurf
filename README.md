@@ -7,8 +7,9 @@ drives the E Ink panel itself, so pages with real JavaScript, CSS animation and
 colour (on Kaleido panels such as the Kobo Libra Colour) work on the device.
 It launches from KOReader.
 
-> **Status:** early development. The components are being written; there is
-> no release yet.
+> **Status** — The ARM build passes the kosurf unit tests under QEMU.
+> Packaging and testing on a physical Kobo are still pending. There is no
+> installable release yet.
 
 ## Goals
 
@@ -62,7 +63,9 @@ busybox sh kobo/test-kosurf-sh.sh
 (cd koreader/kosurf.koplugin && luajit spec/kosurf_launcher_spec.lua)
 ```
 
-The ARM tests use qemu-user-static and libc6-armhf-cross. They check the
+The ARM tests use qemu-user-static, libc6-armhf-cross and libexpat1:armhf.
+Set `ARM_LIBDIR` to the folder containing the ARM runtime libexpat.so.1
+if installed outside `/usr/lib/arm-linux-gnueabihf`. They check the
 reader logic and input transforms. Physical refresh, colour, suspend and
 button behaviour still need a device test. The build disables PipeWire
 screen sharing because its portal code requires GLib. The browser runs
