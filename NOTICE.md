@@ -23,3 +23,10 @@ Chromium files remain subject to Chromium's licence for the original parts.
 
 The E Ink refresh library links FBInk (<https://github.com/NiLuJe/FBInk>),
 Copyright NiLuJe, under the GNU General Public License v3.0 or later.
+
+## Atkinson Hyperlegible
+
+The regular and bold interface fonts are Copyright 2020 Braille Institute
+of America, Inc. They come from the [Google Fonts repository](https://github.com/google/fonts/tree/main/ofl/atkinsonhyperlegible)
+under the SIL Open Font License 1.1. The licence travels with the fonts
+in `kobo/fonts/OFL.txt`.
