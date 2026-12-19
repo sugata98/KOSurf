@@ -33,7 +33,8 @@ function when(seconds) {
 function saved(seconds) {
   const text = when(seconds);
   if (!text) return '';
-  return /^\d/.test(text) ? 'Saved on ' + text : 'Saved ' + text.toLowerCase();
+  if (text === 'Today' || text === 'Yesterday') return 'Saved ' + text.toLowerCase();
+  return 'Saved on ' + text;
 }
 
 // Share of the page read, 0 to 1, saved by the shell when you leave a page.
@@ -77,9 +78,10 @@ function renderCurrent(entry) {
 // Groups say something true: how long ago a page was saved.
 function group(entry) {
   const days = daysAgo(entry.modified);
-  if (days < 7) return 'This week';
-  if (days < 31) return 'This month';
-  return 'Earlier';
+  if (days < 7) return 'Last 7 days';
+  if (!entry.modified) return 'Earlier';
+  return new Date(entry.modified * 1000).toLocaleDateString(undefined,
+      {month: 'long', year: 'numeric'});
 }
 
 function renderRow(entry) {

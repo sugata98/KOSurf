@@ -51,17 +51,17 @@ function render() {
   document.getElementById('more').setAttribute('aria-expanded', String(state.menu));
   document.getElementById('refresh').setAttribute('aria-label', state.loading ? 'Stop loading' : 'Reload page');
   document.getElementById('menu-title').textContent = shown;
-  document.getElementById('menu-url').textContent = state.url;
   document.getElementById('back').disabled = !state.back;
   document.getElementById('forward').disabled = !state.forward;
   const reload = document.getElementById('reload');
-  reload.textContent = state.loading ? 'Stop loading' : 'Reload page';
+  reload.querySelector('span').textContent = state.loading ? 'Stop loading' : 'Reload page';
   reload.dataset.command = state.loading ? 'stop' : 'reload';
   document.body.classList.toggle('loading', state.loading);
   const opening = state.menu && !document.body.classList.contains('menu-open');
   if (!state.menu && typeof showKeyboard === 'function') showKeyboard(false);
   document.body.classList.toggle('menu-open', state.menu);
   if (opening) {
+    clearError();
     const address = document.getElementById('address');
     address.value = /^https?:/.test(state.url) ? state.url : '';
     document.querySelector('.menu').scrollTop = 0;
@@ -93,14 +93,23 @@ for (const button of document.querySelectorAll('[data-command]')) {
 function toURL(text) {
   text = text.trim();
   if (!text) return '';
-  if (/^[a-z][a-z0-9+.-]*:/i.test(text)) return text;
+  if (/^https?:\/\//i.test(text)) return text;
+  if (/^localhost(:\d+)?([/?#]|$)/i.test(text)) return 'http://' + text;
+  if (/^[a-z][a-z0-9+.-]*:(?!\d+(?:[/?#]|$))/i.test(text)) return '';
   return 'https://' + text;
 }
 
 document.getElementById('go').addEventListener('submit', (event) => {
   event.preventDefault();
   const url = toURL(document.getElementById('address').value);
-  if (url) send('go', url);
+  if (url && URL.canParse(url)) {
+    send('go', url);
+    return;
+  }
+  address.setAttribute('aria-invalid', 'true');
+  document.querySelector('label[for=address]').textContent =
+      'Check the address. Try example.com or a full web address.';
+  address.focus();
 });
 
 // The address field types with kosurf's keyboard (keyboard.js): the Kobo
@@ -108,7 +117,15 @@ document.getElementById('go').addEventListener('submit', (event) => {
 const address = document.getElementById('address');
 const keyboard = document.getElementById('keyboard');
 
+function clearError() {
+  if (!address.hasAttribute('aria-invalid')) return;
+  address.removeAttribute('aria-invalid');
+  document.querySelector('label[for=address]').textContent = 'Open an address';
+}
+address.addEventListener('input', clearError);
+
 function insert(text) {
+  clearError();
   const start = address.selectionStart ?? address.value.length;
   const end = address.selectionEnd ?? start;
   address.value = address.value.slice(0, start) + text + address.value.slice(end);
@@ -116,6 +133,7 @@ function insert(text) {
 }
 
 function erase() {
+  clearError();
   let start = address.selectionStart ?? address.value.length;
   const end = address.selectionEnd ?? start;
   if (start === end && start > 0) start -= 1;
@@ -125,7 +143,8 @@ function erase() {
 
 const addressKeys = kosurfKeyboard(keyboard, [...KOSURF_KEY_ROWS,
   [{key: 'hide', label: 'Hide', cls: 'label'}, {key: '.com', cls: 'wide label'},
-   '/', '.', {key: ' ', label: 'Space', cls: 'space label'},
+   '/', '.', {key: 'symbols', label: '#+=', cls: 'label'},
+       {key: ' ', label: 'Space', cls: 'wide label'},
    {key: 'open', label: 'Open', cls: 'wide label open'}]],
   (key, text) => {
     if (key === 'char') insert(text);

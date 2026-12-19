@@ -22,7 +22,8 @@
     'use strict';
     const rows = [...KOSURF_KEY_ROWS,
       [{key: 'hide', label: 'Hide', cls: 'label'}, '@', ',', '.',
-       {key: ' ', label: 'Space', cls: 'space label'}, '?',
+       {key: 'symbols', label: '#+=', cls: 'label'},
+       {key: ' ', label: 'Space', cls: 'wide label'}, '?',
        {key: 'enter', label: 'Enter', cls: 'wide label open'}]];
     const kb = kosurfKeyboard(document.getElementById('keyboard'), rows,
         (key, text) => key === 'char' ? kosurfSend('key', text) : kosurfSend(key));

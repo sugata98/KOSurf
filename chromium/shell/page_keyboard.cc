@@ -77,6 +77,28 @@ std::optional<PageKeyboard::KeyStroke> PageKeyboard::StrokeFor(char16_t c) {
       case '/': s.code = ui::VKEY_OEM_2; break;
       case '?': s.code = ui::VKEY_OEM_2; s.flags = ui::EF_SHIFT_DOWN; break;
       case '@': s.code = ui::VKEY_2; s.flags = ui::EF_SHIFT_DOWN; break;
+      case ':': s.code = ui::VKEY_OEM_1; s.flags = ui::EF_SHIFT_DOWN; break;
+      case ';': s.code = ui::VKEY_OEM_1; break;
+      case '#': s.code = ui::VKEY_3; s.flags = ui::EF_SHIFT_DOWN; break;
+      case '&': s.code = ui::VKEY_7; s.flags = ui::EF_SHIFT_DOWN; break;
+      case '=': s.code = ui::VKEY_OEM_PLUS; break;
+      case '%': s.code = ui::VKEY_5; s.flags = ui::EF_SHIFT_DOWN; break;
+      case '_': s.code = ui::VKEY_OEM_MINUS; s.flags = ui::EF_SHIFT_DOWN; break;
+      case '+': s.code = ui::VKEY_OEM_PLUS; s.flags = ui::EF_SHIFT_DOWN; break;
+      case '!': s.code = ui::VKEY_1; s.flags = ui::EF_SHIFT_DOWN; break;
+      case '$': s.code = ui::VKEY_4; s.flags = ui::EF_SHIFT_DOWN; break;
+      case '*': s.code = ui::VKEY_8; s.flags = ui::EF_SHIFT_DOWN; break;
+      case '(': s.code = ui::VKEY_9; s.flags = ui::EF_SHIFT_DOWN; break;
+      case ')': s.code = ui::VKEY_0; s.flags = ui::EF_SHIFT_DOWN; break;
+      case '[': s.code = ui::VKEY_OEM_4; break;
+      case ']': s.code = ui::VKEY_OEM_6; break;
+      case '~': s.code = ui::VKEY_OEM_3; s.flags = ui::EF_SHIFT_DOWN; break;
+      case '\'': s.code = ui::VKEY_OEM_7; break;
+      case '<': s.code = ui::VKEY_OEM_COMMA; s.flags = ui::EF_SHIFT_DOWN; break;
+      case '>': s.code = ui::VKEY_OEM_PERIOD; s.flags = ui::EF_SHIFT_DOWN; break;
+      case '|': s.code = ui::VKEY_OEM_5; s.flags = ui::EF_SHIFT_DOWN; break;
+      case '^': s.code = ui::VKEY_6; s.flags = ui::EF_SHIFT_DOWN; break;
+      case '"': s.code = ui::VKEY_OEM_7; s.flags = ui::EF_SHIFT_DOWN; break;
       default: return std::nullopt;
     }
   }

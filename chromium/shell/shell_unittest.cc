@@ -108,7 +108,8 @@ TEST(KosurfPageKeyboard, StrokeFor) {
   EXPECT_EQ(ui::EF_SHIFT_DOWN, at->flags);
 
   // Every key on ui/keyboard.html has a stroke.
-  const std::u16string keys = u"1234567890qwertyuiopasdfghjkl-zxcvbnm@,. ?";
+  const std::u16string keys = u"1234567890qwertyuiopasdfghjkl-zxcvbnm@,. ?"
+      u":/?#&=%_+@!$*()[];~',.<>|^\"";
   for (char16_t c : keys) {
     EXPECT_TRUE(PageKeyboard::StrokeFor(c)) << static_cast<int>(c);
   }

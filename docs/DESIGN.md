@@ -198,7 +198,7 @@ portrait                          landscape
   with the host in white and the path in #CCC. The path truncates first.
   Saved articles show their title. No loading animation runs on the panel.
 - The menu covers the page, so nothing behind it needs a refresh. It holds the
-  page's full title and address, an "Open an address" field, then Reload page
+  page title, an "Open an address" field, then Reload page
   (Stop loading while loading), Library, Full screen, Rotate screen, Clear
   ghosting and, set apart below, Close kosurf. Closing the menu triggers a
   clean refresh so no ghost of it stays.
@@ -206,15 +206,16 @@ portrait                          landscape
   menu list: ten columns across the panel (keys about 110 px wide and 96 px
   tall), digits, letters, `-`, `/`, `.`, ".com", Space, Delete, and a black
   Open key, the one filled control on the screen. Shift lasts one letter.
+  The #+= key switches between letters and punctuation on both keyboards.
   Hide puts the keyboard away. A key never takes focus from the field.
 - On a web page, the keyboard appears along the bottom whenever a text field
   has focus and goes away when focus leaves it (after a quarter of a second,
   so moving between fields does not flash it). Its last row is Hide, `@`,
-  `,`, `.`, Space, `?` and a black Enter. Hide takes focus off the field, so
+  `,`, `.`, #+=, Space, `?` and a black Enter. Hide takes focus off the field, so
   tapping the field brings the keyboard back. The menu covers it, full
   screen puts it away, and a clean refresh follows so no ghost of the keys
   stays.
-- Loading thickens the rule under the toolbar from 2 px to 6 px: one refresh
+- Loading replaces Reload with Stop. The icon changes once
   when loading starts and one when it ends, never an animation.
 - Full screen hides the toolbar. A tap in the top 15% of the page brings it
   back, and this is shown once, the first time.
@@ -238,7 +239,7 @@ book does: a contents page, with the page you are reading set apart above it.
   place says how far you have read: "New", "8%", or "Done" in grey. The dots
   are 4 px squares, so every pixel is black or white.
 - **Sections that say something true.** Pages are grouped by when they were
-  saved: This week, This month, Earlier. Each row also gives the day it was
+  saved: Last 7 days, followed by month and year. Each row also gives the day it was
   saved.
 - **A colophon** at the foot says which folder the pages come from.
 - **Nothing saved yet** is set like a chapter opening: "Nothing on the shelf
