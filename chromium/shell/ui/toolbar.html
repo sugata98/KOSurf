@@ -71,6 +71,31 @@
   .go input::placeholder { color: var(--quiet); }
   .go input:focus { outline: 4px solid var(--ink); outline-offset: 0; }
   .go button { padding: 0 32px; border: var(--line) solid var(--ink); font-weight: 700; }
+  /* The keyboard: ten columns across the panel, keys at least 96 px.
+     Shown while the address field is in use; it replaces the menu list so
+     nothing moves under the reader's finger. */
+  .keyboard {
+    display: grid;
+    grid-template-columns: repeat(10, 1fr);
+    gap: 8px;
+    padding: 24px 0 0;
+  }
+  .keyboard[hidden] { display: none; }
+  .keyboard button {
+    min-width: 0;
+    min-height: var(--target);
+    border: var(--line) solid var(--ink);
+    font-size: 40px;
+  }
+  .keyboard button.wide { grid-column: span 2; }
+  .keyboard button.space { grid-column: span 3; }
+  .keyboard button.label { font-size: 30px; }
+  .keyboard button.open { font-weight: 700; background: var(--ink); color: var(--paper); }
+  .keyboard button.open:active { background: var(--paper); color: var(--ink); }
+  .keyboard button.on { outline: 6px solid var(--ink); outline-offset: -12px; }
+  body.typing .menu ul, body.typing .menu .about { display: none; }
+  body.typing .go .field { grid-template-columns: 1fr; }
+  body.typing .go .field button { display: none; }
   .menu ul { list-style: none; margin: 0; padding: 0; }
   .menu li { border-bottom: var(--line) solid var(--rule); }
   .menu li button {
@@ -109,12 +134,13 @@
     <form class="go" id="go" autocomplete="off">
       <label for="address">Open an address</label>
       <div class="field">
-        <input id="address" type="text" inputmode="url" spellcheck="false"
+        <input id="address" type="text" inputmode="none" spellcheck="false"
                autocapitalize="off" placeholder="claude.ai/public/artifacts/…">
         <button type="submit">Open</button>
       </div>
     </form>
-    <ul>
+    <div class="keyboard" id="keyboard" role="group" aria-label="Keyboard" hidden></div>
+    <ul id="items">
       <li><button data-command="reload" id="reload">Reload page</button></li>
       <li><button data-command="library">Library</button></li>
       <li><button data-command="fullscreen">Full screen</button></li>

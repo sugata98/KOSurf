@@ -59,9 +59,11 @@ FBInk's documentation and KOReader's documentation.
      kosurf opens here.
    - Planned: reading position saved per URL and restored on reopen, which
      also feeds the library's progress rule.
-   - Open question: the Kobo has no on-screen keyboard that kosurf can use,
-     so the address field needs one of its own (an HTML keyboard in the
-     toolbar page is the likely answer).
+   - The Kobo's keyboard belongs to Nickel and is not offered to other
+     programs, and Chromium's own is ChromeOS-only, so the toolbar page draws
+     its own keyboard for the address field. Typing into fields on web pages
+     still needs it: the shell would have to show it when a page's text
+     field takes focus. That is not built yet.
 4. **`chromium/patches`** — only what the Kobo kernel needs (for example
    allocator behaviour on kernels lacking some `madvise` flags). Each patch is a
    minimal, documented change to a Chromium file.
@@ -156,6 +158,11 @@ portrait                          landscape
   (Stop loading while loading), Library, Full screen, Rotate screen, Clear
   ghosting and, set apart below, Close kosurf. Closing the menu triggers a
   clean refresh so no ghost of it stays.
+- Tapping "Open an address" brings up kosurf's keyboard in place of the
+  menu list: ten columns across the panel (keys about 110 px wide and 96 px
+  tall), digits, letters, `-`, `/`, `.`, ".com", Space, Delete, and a black
+  Open key, the one filled control on the screen. Shift lasts one letter.
+  Hide puts the keyboard away. A key never takes focus from the field.
 - Loading thickens the rule under the toolbar from 2 px to 6 px: one refresh
   when loading starts and one when it ends, never an animation.
 - Full screen hides the toolbar. A tap in the top 15% of the page brings it
