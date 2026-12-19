@@ -40,6 +40,9 @@ class EinkBridge {
   // Any thread.
   void Interaction(bool active);
   void Clean(bool full);
+  // Flashes the whole panel once the next redraw has landed and the screen
+  // has gone quiet, such as after the screen turns.
+  void CleanWhenSettled();
 
  private:
   friend class base::NoDestructor<EinkBridge>;
@@ -51,6 +54,7 @@ class EinkBridge {
 
   void InteractionOnSequence(bool active);
   void CleanOnSequence(bool full);
+  void CleanWhenSettledOnSequence();
   void KeepTicking();
   void Tick();
   bool PostIfNeeded(base::OnceClosure task);
@@ -64,6 +68,14 @@ class EinkBridge {
 
   base::RepeatingTimer tick_timer_;
   base::TimeTicks last_activity_;
+
+  // CleanWhenSettled(): when it was asked for, and whether a redraw has
+  // arrived since.
+  bool flash_after_settle_ = false;
+  bool damaged_since_request_ = false;
+  int settled_flashes_ = 0;
+  base::TimeTicks flash_requested_;
+  base::TimeTicks last_damage_;
 };
 
 }  // namespace kosurf

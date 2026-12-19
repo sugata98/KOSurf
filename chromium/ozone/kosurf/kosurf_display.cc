@@ -102,8 +102,9 @@ void SetRotation(Rotation rotation) {
   g_rotation = static_cast<int>(rotation);
   for (auto& observer : Observers())
     observer.OnKosurfDisplayChanged();
-  // The whole page is redrawn in the new orientation; clean the old image.
-  RequestCleanRefresh(/*full=*/true);
+  // The whole page is redrawn in the new orientation. Flash once that
+  // redraw has landed, so neither orientation's image is left behind.
+  EinkBridge::Get().CleanWhenSettled();
 }
 
 void RotateClockwise() {

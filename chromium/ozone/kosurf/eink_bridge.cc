@@ -21,6 +21,14 @@ constexpr int kExpectedAbi = 1;
 constexpr base::TimeDelta kTickInterval = base::Milliseconds(100);
 // Keep ticking this long after the last update so deferred clean-ups run.
 constexpr base::TimeDelta kTickLinger = base::Seconds(6);
+// A settled flash waits for this long without new pixels, and never longer
+// than kSettleLimit, in case the page keeps animating. Pixels that still
+// arrive within kSettleFollow of the flash (a toolbar or page that redraws
+// late) get one more flash.
+constexpr base::TimeDelta kSettleQuiet = base::Milliseconds(500);
+constexpr base::TimeDelta kSettleLimit = base::Seconds(5);
+constexpr base::TimeDelta kSettleFollow = base::Milliseconds(2500);
+constexpr int kMaxSettledFlashes = 2;
 
 }  // namespace
 
@@ -122,6 +130,8 @@ void EinkBridge::Damage(const gfx::Rect& panel_rect) {
     return;
   api_->damage(panel_rect.x(), panel_rect.y(), panel_rect.width(),
                panel_rect.height(), NowMs());
+  last_damage_ = base::TimeTicks::Now();
+  damaged_since_request_ = true;
   KeepTicking();
 }
 
@@ -168,6 +178,24 @@ void EinkBridge::CleanOnSequence(bool full) {
   api_->clean(full ? 1 : 0);
 }
 
+void EinkBridge::CleanWhenSettled() {
+  if (PostIfNeeded(base::BindOnce(&EinkBridge::CleanWhenSettledOnSequence,
+                                  base::Unretained(this)))) {
+    return;
+  }
+  CleanWhenSettledOnSequence();
+}
+
+void EinkBridge::CleanWhenSettledOnSequence() {
+  if (!api_)
+    return;
+  flash_after_settle_ = true;
+  damaged_since_request_ = false;
+  settled_flashes_ = 0;
+  flash_requested_ = base::TimeTicks::Now();
+  KeepTicking();
+}
+
 void EinkBridge::KeepTicking() {
   last_activity_ = base::TimeTicks::Now();
   if (!tick_timer_.IsRunning()) {
@@ -182,8 +210,30 @@ void EinkBridge::Tick() {
     tick_timer_.Stop();
     return;
   }
+  const base::TimeTicks now = base::TimeTicks::Now();
+  if (flash_after_settle_) {
+    const bool settled =
+        damaged_since_request_ && now - last_damage_ >= kSettleQuiet;
+    if (settled ||
+        (settled_flashes_ == 0 && now - flash_requested_ >= kSettleLimit)) {
+      api_->clean(1);
+      LOG(INFO) << "KOSurf: settled flash";
+      // Watch a little longer for late redraws, from this flash.
+      ++settled_flashes_;
+      damaged_since_request_ = false;
+      flash_requested_ = now;
+    }
+    if (settled_flashes_ >= kMaxSettledFlashes ||
+        (settled_flashes_ > 0 &&
+         ((!damaged_since_request_ &&
+           now - flash_requested_ >= kSettleFollow) ||
+          now - flash_requested_ >= kSettleLimit))) {
+      flash_after_settle_ = false;
+    }
+    last_activity_ = now;  // Keep ticking until it is done.
+  }
   api_->tick(NowMs());
-  if (base::TimeTicks::Now() - last_activity_ > kTickLinger)
+  if (now - last_activity_ > kTickLinger)
     tick_timer_.Stop();
 }
 
