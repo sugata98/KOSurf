@@ -38,3 +38,33 @@ Copyright © 2026 Sugata Roy.
 kosurf is free software under the GNU General Public License v3.0; see
 [`LICENSE`](LICENSE). It is built on Chromium (BSD licence) and links FBInk
 (GPL v3); see [`NOTICE.md`](NOTICE.md).
+
+## Building for the Kobo Libra Colour
+
+Use an x86-64 Linux host with depot_tools and a Chromium checkout at
+`0cefb18236a23db1ebb6b2bc040fbbaf8cbe759e` (158.0.8127.88). Install the
+Linux build dependencies and the armhf sysroot and run Chromium's hooks
+first. From the kosurf repository, set `src` to the absolute path of
+Chromium's src directory. Use a fresh output directory for the initial build.
+
+```bash
+bash tools/apply-chromium.sh "$src"
+mkdir -p "$src/out/kosurf"
+cp tools/kobo.gn "$src/out/kosurf/args.gn"
+(
+  cd "$src" || exit 1
+  gn gen out/kosurf &&
+    autoninja -C out/kosurf kosurf/shell:kosurf kosurf/shell:kosurf_shell_unittests ozone_unittests
+)
+bash tools/test-arm.sh "$src/out/kosurf"
+bash eink/build.sh "$src" "$src/out/kosurf-eink"
+busybox sh kobo/test-kosurf-sh.sh
+(cd koreader/kosurf.koplugin && luajit spec/kosurf_launcher_spec.lua)
+```
+
+The ARM tests use qemu-user-static and libc6-armhf-cross. They check the
+reader logic and input transforms. Physical refresh, colour, suspend and
+button behaviour still need a device test. The build disables PipeWire
+screen sharing because its portal code requires GLib. The browser runs
+without Chromium's sandbox. Use trusted local test pages and avoid signing
+in to accounts. See the [device layout](kobo/README.md) before packaging.

@@ -1,0 +1,19 @@
+# kosurf: Chromium content_shell for Kobo (armv7 hard-float)
+target_os = "linux"
+target_cpu = "arm"
+arm_float_abi = "hard"
+arm_arch = "armv7-a"
+is_debug = false
+is_component_build = false
+symbol_level = 0
+dcheck_always_on = false
+use_remoteexec = false
+chrome_pgo_phase = 0
+use_ozone = true
+ozone_auto_platforms = false
+ozone_platform = "kosurf"
+ozone_platform_headless = true
+ozone_extra_path = "//ui/ozone/platform/kosurf/ozone_extra.gni"
+use_gtk = false
+use_glib = false
+rtc_use_pipewire = false
