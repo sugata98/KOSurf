@@ -37,9 +37,9 @@ FBInk's documentation and KOReader's documentation.
      one clean update of the touched area; a full black/white flash after N
      partial updates or on demand. Colour-aware waveform choice on Kaleido.
 3. **`chromium/shell` — reader shell**
-   - Top bar: back, forward, reload, address/library, page up/down,
-     full-screen toggle, rotate, menu, exit. Large touch targets.
-   - Full-screen: bar hidden; a corner tap restores it.
+   - One toolbar: back, forward, page title and address, and a More menu
+     for everything else. See Interface design below.
+   - Full screen: the toolbar is hidden, and a tap at the top restores it.
    - Physical page buttons scroll by one viewport minus an overlap.
    - Library page listing local HTML files under `/mnt/onboard/kosurf/`.
    - Reading position saved per URL and restored on reopen.
@@ -55,6 +55,104 @@ FBInk's documentation and KOReader's documentation.
      browser, its resources, `libkosurf-eink.so`, licences and notices.
 6. **`koreader/kosurf.koplugin`** — menu entry to launch kosurf, open the
    library or a URL, and set refresh preferences.
+
+## Interface design
+
+Applies to everything kosurf draws itself: the toolbar, address field, library,
+settings and messages. Pages from the web are shown as their authors made them.
+The principles come from Apple's Human Interface Guidelines and studio
+practice, adapted for a reflective, slow-refreshing panel. Citations name the
+HIG page and heading; anything not cited is our own judgment.
+
+### What the screen is for
+
+kosurf is for reading pages, not browsing the web. The chrome is a margin
+around the page, like the margin of a book: present when you reach for it,
+silent otherwise (`toolbars.md › Best practices`: hide toolbars for a
+distraction-free experience, with a reliable way back).
+
+### Ink rules (the panel's physics)
+
+- **Every pixel that changes costs a refresh.** Chrome never redraws unless
+  its state changes. No spinners, blinking carets, or progress that moves
+  smoothly.
+- **Two inks, one grey.** Text and icons are pure black `#000000` on white
+  `#FFFFFF`. The one grey, `#555555`, is for secondary text (7.5:1 on white).
+  Dividers use `#AAAAAA`. All three sit exactly on the panel's 16 grey
+  levels (multiples of `0x11`), so they never dither.
+- **No colour in chrome.** The Kaleido colour layer is 150 ppi and muted, so
+  colour belongs to content. The chrome stays monochrome
+  (`toolbars.md › Best practices`: prefer the monochrome look over colourful
+  content). Meaning is never carried by colour alone (`accessibility.md › Vision`).
+- **No fills, shadows, blur or gradients.** They ghost and dither on E Ink.
+  Shape comes from type, spacing and 2 px black rules.
+- **Pressed means inverted.** A touched control turns solid black with white
+  text at once, using the fast two-level waveform. That change is the
+  feedback, and it is the one deliberate motion in the design.
+- **Progress is stepped.** Loading shows a determinate bar in eight
+  segments, filled one at a time, and the page title in words. It never
+  shows an indeterminate animation.
+- **Clean up after yourself.** When the chrome hides or a menu closes, the
+  area it covered gets one clean refresh, so no ghost is left behind.
+
+### Sizes (300 ppi)
+
+Apple's point is about 1/163 inch. Converted to the Libra Colour's pixels:
+
+| Item | Apple guidance | kosurf |
+| --- | --- | --- |
+| Control, default | 44 x 44 pt (`accessibility.md › Mobility`) | 96 x 96 px (8 mm) |
+| Control, minimum | 28 x 28 pt | 64 x 64 px |
+| Gap between controls | (judgment) | 16 px or more |
+| Body text in chrome | 17 pt default (`typography.md › Ensuring legibility`) | 34 px |
+| Smallest text | 11 pt minimum | 24 px |
+| Weights | avoid light and thin weights (same section) | Regular and Bold only |
+
+### Type
+
+One family: Atkinson Hyperlegible (SIL OFL), chosen for its open shapes and
+distinct letterforms, which survive the panel's colour layer and the way it
+softens greys. Hierarchy comes from size and weight, never colour. Sentence
+case everywhere, with no all-caps labels.
+
+### Layout
+
+```
+portrait                          landscape
++--------------------------------+   +--------------------------------------+
+| <  >  title of page       ...  |   | <  >  title of page             ...  |
+|--------------------------------|   |--------------------------------------|
+|                                |   |                                      |
+|          the page              |   |              the page                |
+|                                |   |                                      |
++--------------------------------+   +--------------------------------------+
+```
+
+- One toolbar along the top, 112 px tall: back and forward on the left, the
+  page title (tap to edit the address), then a More menu for reload, rotate,
+  full screen, library, settings and exit (`toolbars.md › Best practices`:
+  few items, the rest in a More menu).
+- Full screen hides the toolbar. A tap in the top 15% of the page brings it
+  back, and this is shown once, the first time.
+- The page buttons turn the page by one screen minus 10%, so a line of
+  context stays visible.
+- The layout follows the logical size after rotation, with the same
+  functions in both orientations.
+
+### Signature
+
+The library is the one place where kosurf has a voice. It is a contents page
+of saved pages: titles set large, each with its source and how far you have
+read, shown as a 2 px rule that fills to the right. Everything else stays
+quiet (`design-principles.md › Simplicity`: include just what's necessary).
+
+### Words
+
+Labels say what happens, and an action keeps its name all the way through:
+"Save page" leads to "Saved". Errors say what went wrong and what to do next,
+without apologising, for example: "This page didn't load. Check Wi-Fi, then
+tap Reload." An empty library suggests the next step: "Pages you save appear
+here."
 
 ## Licence
 
