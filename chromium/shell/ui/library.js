@@ -1,24 +1,39 @@
 // kosurf library. Copyright (C) 2026 Sugata Roy. GPL-3.0-or-later.
 //
 // Shows window.KOSURF_LIBRARY, written by the shell (chromium/shell/library.cc)
-// into library-data.js each time the library opens.
+// into library-data.js each time the library opens: the page you are partway
+// through, then every saved page as a contents page, grouped by when it was
+// saved.
 'use strict';
 
 const entries = window.KOSURF_LIBRARY || [];
 const folder = window.KOSURF_LIBRARY_FOLDER || '/mnt/onboard/kosurf';
+const DAY = 86400000;
 
-// "Today", "Yesterday", "3 March" or "3 March 2025": what a reader would say.
-function when(seconds) {
-  if (!seconds) return '';
+function daysAgo(seconds) {
   const date = new Date(seconds * 1000);
   const today = new Date();
-  const days = Math.round(
-      (new Date(today.toDateString()) - new Date(date.toDateString())) / 86400000);
+  return Math.round(
+      (new Date(today.toDateString()) - new Date(date.toDateString())) / DAY);
+}
+
+// "Today", "Yesterday", "10 December" or "14 November 2025".
+function when(seconds) {
+  if (!seconds) return '';
+  const days = daysAgo(seconds);
   if (days === 0) return 'Today';
   if (days === 1) return 'Yesterday';
+  const date = new Date(seconds * 1000);
   const options = {day: 'numeric', month: 'long'};
-  if (date.getFullYear() !== today.getFullYear()) options.year = 'numeric';
+  if (date.getFullYear() !== new Date().getFullYear()) options.year = 'numeric';
   return date.toLocaleDateString(undefined, options);
+}
+
+// "Saved today", "Saved yesterday" or "Saved on 10 December".
+function saved(seconds) {
+  const text = when(seconds);
+  if (!text) return '';
+  return /^\d/.test(text) ? 'Saved on ' + text : 'Saved ' + text.toLowerCase();
 }
 
 // Share of the page read, 0 to 1, saved by the shell when you leave a page.
@@ -27,47 +42,97 @@ function progress(entry) {
   return p > 0 ? Math.min(p, 1) : 0;
 }
 
+const finished = (entry) => progress(entry) >= 0.98;
+const percent = (entry) => Math.max(1, Math.round(progress(entry) * 100)) + '%';
+
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+// The newest page you have started and not finished.
+function currentEntry() {
+  return entries.find((e) => progress(e) > 0 && !finished(e));
+}
+
+function renderCurrent(entry) {
+  const link = el('a', 'current');
+  link.href = entry.url;
+  const ribbon = el('span', 'ribbon');
+  ribbon.setAttribute('aria-hidden', 'true');
+  const meter = el('div', 'meter');
+  const track = el('div', 'track');
+  const fill = el('div', 'fill');
+  fill.style.width = Math.round(progress(entry) * 100) + '%';
+  track.append(fill);
+  meter.append(track, el('span', 'read', percent(entry) + ' read'));
+  link.append(ribbon, el('div', 'eyebrow', 'Continue reading'),
+              el('div', 'title', entry.title), meter,
+              el('div', 'when', saved(entry.modified)));
+  document.getElementById('current').append(link);
+}
+
+// Groups say something true: how long ago a page was saved.
+function group(entry) {
+  const days = daysAgo(entry.modified);
+  if (days < 7) return 'This week';
+  if (days < 31) return 'This month';
+  return 'Earlier';
+}
+
+function renderRow(entry) {
+  const item = el('li');
+  const row = el('a', 'row');
+  row.href = entry.url;
+  let state = 'New';
+  let label = 'not started';
+  if (finished(entry)) {
+    state = 'Done';
+    label = 'finished';
+  } else if (progress(entry) > 0) {
+    state = percent(entry);
+    label = state + ' read';
+  }
+  const stateNode = el('span', 'state' + (state === 'Done' ? ' done' : ''), state);
+  stateNode.setAttribute('aria-label', label);
+  const leader = el('span', 'leader');
+  leader.setAttribute('aria-hidden', 'true');
+  row.append(el('span', 'title', entry.title), leader, stateNode,
+             el('span', 'when', when(entry.modified)));
+  item.append(row);
+  return item;
+}
+
 function render() {
-  const list = document.getElementById('list');
-  list.textContent = '';
+  const current = currentEntry();
+  if (current) renderCurrent(current);
+
+  const contents = document.getElementById('contents');
+  let section = null;
+  let list = null;
   for (const entry of entries) {
-    const item = document.createElement('li');
-    const row = document.createElement('a');
-    row.className = 'row';
-    row.href = entry.url;
-
-    const title = document.createElement('span');
-    title.className = 'title';
-    title.textContent = entry.title;
-
-    const date = document.createElement('span');
-    date.className = 'when';
-    date.textContent = when(entry.modified);
-
-    row.append(title, date);
-
-    const read = progress(entry);
-    if (read >= 0.98) {
-      const done = document.createElement('span');
-      done.className = 'file';
-      done.textContent = 'Finished';
-      row.append(done);
-    } else if (read > 0) {
-      const rule = document.createElement('span');
-      rule.className = 'read';
-      rule.style.width = Math.round(read * 100) + '%';
-      rule.setAttribute('aria-label', Math.round(read * 100) + '% read');
-      row.append(rule);
+    if (entry === current) continue;
+    const name = group(entry);
+    if (!section || section.dataset.name !== name) {
+      section = el('section');
+      section.dataset.name = name;
+      list = el('ol');
+      section.append(el('h2', '', name), list);
+      contents.append(section);
     }
-
-    item.append(row);
-    list.append(item);
+    list.append(renderRow(entry));
   }
 
-  document.getElementById('count').textContent = entries.length === 1
-      ? '1 saved page' : entries.length + ' saved pages';
-  document.getElementById('empty').hidden = entries.length > 0;
-  document.getElementById('folder').textContent = folder;
+  const count = entries.length;
+  document.getElementById('count').textContent =
+      count === 0 ? '' : count === 1 ? '1 page' : count + ' pages';
+  document.getElementById('empty').hidden = count > 0;
+  document.getElementById('empty-folder').textContent = folder;
+  const colophon = document.getElementById('colophon');
+  colophon.hidden = count === 0;
+  colophon.textContent = 'Saved pages are read from ' + folder;
 }
 
 render();
