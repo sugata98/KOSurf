@@ -75,3 +75,19 @@ If launch fails, keep `.adds/kosurf/data/kosurf.log` and the previous
 `.adds/koreader/plugins/kosurf.koplugin` and `.adds/kosurf` after backing
 up any reading progress under `.adds/kosurf/data`. The top-level
 `kosurf/` folder contains your articles and can be kept.
+
+## Reducing ghosting on Libra Colour
+
+The launcher uses GL16 for motion and GC16 for isolated changes. A single
+redraw of at least 45% of the panel requests a full flash after 650 ms
+without another large redraw. Touch release restarts that timer. Smaller
+animations can continue without blocking the page cleanup. Automatic flashes
+are at least 1.8 seconds apart. After five quality or clean updates, a
+1.4 second pause also triggers a full flash. The 100 ms timer can add up
+to one tick of latency. More → Clear ghosting still flashes immediately.
+
+Set `KOSURF_EINK_FLASH_AREA` to a larger percentage in kosurf.sh for fewer
+page flashes. Set it to 0 to revert to count-based refreshes. Set
+`KOSURF_EINK_FULL_EVERY` to 0 to disable count-based flashes. Neither option
+disables manual cleanup. The waveform choices are runtime preferences and
+can be changed without rebuilding Chromium.

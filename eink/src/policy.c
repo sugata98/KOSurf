@@ -43,6 +43,7 @@ void ke_config_default(ke_config* config) {
   config->settle_ms = 700;
   config->full_every = 24;
   config->page_percent = 60;
+  config->flash_percent = 0;
 }
 
 void ke_policy_init(ke_policy* p, int panel_w, int panel_h,
@@ -57,6 +58,7 @@ void ke_policy_init(ke_policy* p, int panel_w, int panel_h,
   p->emit = emit;
   p->ctx = ctx;
   p->last_damage_ms = -1000000;
+  p->last_flash_ms = -1000000;
   p->last_emit_ms = -1000000;
 }
 
@@ -77,13 +79,16 @@ static void emit(ke_policy* p, ke_rect rect, ke_kind kind, long long now) {
    * a flash once enough have built up. */
   if (kind == KE_QUALITY || kind == KE_CLEAN) {
     p->since_full++;
-    if (p->config.full_every > 0 && p->since_full >= p->config.full_every) {
+    if (!p->config.flash_percent && p->config.full_every > 0 &&
+        p->since_full >= p->config.full_every) {
       kind = KE_FULL;
       rect = whole(p);
     }
   }
   if (kind == KE_FULL) {
     p->since_full = 0;
+    p->flash_pending = 0;
+    p->last_flash_ms = now;
     p->ghosted = kEmpty;
   } else if (kind == KE_FAST) {
     p->ghosted = ke_rect_union(p->ghosted, rect);
@@ -123,7 +128,14 @@ void ke_policy_damage(ke_policy* p, ke_rect rect, long long now_ms) {
   rect = ke_rect_clip(rect, p->panel_w, p->panel_h);
   if (ke_rect_empty(rect))
     return;
-  const int gap = (int)(now_ms - p->last_damage_ms);
+  /* Track actual invalidations, not the bounding box of disjoint keys.
+   * A small looping diagram must not keep deferring a page cleanup. */
+  if (p->config.flash_percent > 0 &&
+      area(rect) * 100 >= area(whole(p)) * p->config.flash_percent) {
+    p->flash_pending = 1;
+    p->last_large_ms = now_ms;
+  }
+  const long long gap = now_ms - p->last_damage_ms;
   p->last_damage_ms = now_ms;
   p->pending = ke_rect_union(p->pending, rect);
 
@@ -143,6 +155,8 @@ void ke_policy_interaction(ke_policy* p, int active, long long now_ms) {
   if (active) {
     p->in_burst = 1;
   } else {
+    if (p->flash_pending)
+      p->last_large_ms = now_ms;
     /* Let the settle timer start from the moment the finger lifts. */
     p->last_damage_ms = now_ms;
   }
@@ -151,6 +165,19 @@ void ke_policy_interaction(ke_policy* p, int active, long long now_ms) {
 void ke_policy_tick(ke_policy* p, long long now_ms) {
   const long long quiet = now_ms - p->last_damage_ms;
 
+  /* The framebuffer already contains the latest pixels. A full update
+   * includes any queued partial, so don't submit both in the same tick. */
+  if (p->config.flash_percent > 0 && !p->interacting &&
+      now_ms - p->last_flash_ms >= 1800) {
+    int page_ready = p->flash_pending &&
+                     now_ms - p->last_large_ms >= p->config.settle_ms;
+    int periodic = p->config.full_every > 0 &&
+                   p->since_full >= p->config.full_every && quiet >= 1400;
+    if (page_ready || periodic) {
+      ke_policy_clean(p, 1, now_ms);
+      return;
+    }
+  }
   if (!ke_rect_empty(p->pending)) {
     if (!p->in_burst) {
       flush_quality(p, now_ms);
@@ -166,7 +193,8 @@ void ke_policy_tick(ke_policy* p, long long now_ms) {
     p->in_burst = 0;
   }
 
-  if (!p->interacting && !p->in_burst && quiet >= p->config.settle_ms &&
+  if (!p->flash_pending && !p->interacting && !p->in_burst &&
+      quiet >= p->config.settle_ms &&
       !ke_rect_empty(p->ghosted)) {
     ke_rect r = p->ghosted;
     emit(p, r, KE_CLEAN, now_ms);

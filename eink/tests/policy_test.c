@@ -143,7 +143,52 @@ static void off_panel_changes_are_clipped(void) {
   CHECK(count == 1 && log_[0].rect.w == 10 && log_[0].rect.h == 10);
 }
 
+static void settled_page_flash(void) {
+  ke_policy p = fresh(5);
+  p.config.flash_percent = 45;
+  ke_rect page = {0, 112, W, H - 112};
+  ke_rect small = {64, 156, 150, 120};
+  ke_policy_interaction(&p, 1, 10000);
+  ke_policy_damage(&p, page, 10000);
+  run_ticks(&p, 10100, 11100);
+  CHECK(count_kind(KE_FULL) == 0);
+  ke_policy_interaction(&p, 0, 11100);
+  ke_policy_damage(&p, page, 11500);
+  for (long long t = 11600; t < 12200; t += 100) {
+    ke_policy_damage(&p, small, t);
+    ke_policy_tick(&p, t);
+  }
+  CHECK(count_kind(KE_FULL) == 0);
+  ke_policy_tick(&p, 12200);
+  CHECK(count_kind(KE_FULL) == 1);
+  CHECK(log_[count - 1].rect.w == W && log_[count - 1].rect.h == H);
+  ke_policy_damage(&p, page, 12300);
+  run_ticks(&p, 12400, 13900);
+  CHECK(count_kind(KE_FULL) == 1);
+  run_ticks(&p, 14000, 17000);
+  CHECK(count_kind(KE_FULL) == 2);
+  ke_policy_damage(&p, page, 19000);
+  ke_policy_clean(&p, 1, 19100);
+  run_ticks(&p, 19200, 24000);
+  CHECK(count_kind(KE_FULL) == 3);
+}
+
+static void slow_motion_finishes_with_one_flash(void) {
+  ke_policy p = fresh(5);
+  p.config.flash_percent = 45;
+  for (int i = 0; i < 6; ++i) {
+    long long t = 10000 + i * 1000;
+    ke_policy_damage(&p, (ke_rect){i * 150, 500, 145, 100}, t);
+    run_ticks(&p, t + 100, t + 900);
+    CHECK(count_kind(KE_FULL) == 0);
+  }
+  run_ticks(&p, 16000, 20000);
+  CHECK(count_kind(KE_FULL) == 1);
+}
+
 int main(void) {
+  settled_page_flash();
+  slow_motion_finishes_with_one_flash();
   lone_change_is_shown_at_once();
   new_page_is_cleaned_at_once();
   scrolling_is_fast_then_cleaned();

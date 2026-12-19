@@ -57,6 +57,8 @@ typedef struct {
   /* A quality refresh covering at least this percentage of the panel
    * counts as a page change and is cleaned straight away. */
   int page_percent;
+  /* Optional settled flash for large changes (0 disables). */
+  int flash_percent;
 } ke_config;
 
 /* Defaults suited to a 7" Kaleido 3 panel. */
@@ -75,6 +77,9 @@ typedef struct {
   int in_burst;
   long long last_damage_ms;
   long long last_emit_ms;
+  int flash_pending;
+  long long last_large_ms;
+  long long last_flash_ms;
   int since_full;         /* Quality and clean refreshes since a flash. */
 } ke_policy;
 
