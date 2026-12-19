@@ -10,6 +10,7 @@
 #include "base/strings/utf_string_conversions.h"
 #include "base/values.h"
 #include "url/gurl.h"
+#include "kosurf/shell/article_mode.h"
 #include "kosurf/shell/library.h"
 #include "kosurf/shell/page_keyboard.h"
 #include "kosurf/shell/positions.h"
@@ -55,6 +56,11 @@ TEST(KosurfLibrary, ScanFindsPagesNewestFirst) {
   EXPECT_NE(std::string::npos, script.find("file://"));
 }
 
+TEST(KosurfArticleMode, CallFor) {
+  EXPECT_EQ("\n;window.kosurfArticle(true);", ArticleMode::CallFor(true));
+  EXPECT_EQ("\n;window.kosurfArticle(false);", ArticleMode::CallFor(false));
+}
+
 TEST(KosurfToolbar, ParseCommand) {
   std::string seq, cmd, arg;
   EXPECT_TRUE(Toolbar::ParseCommand(u"kosurf:7:back", &seq, &cmd, &arg));
@@ -86,7 +92,7 @@ TEST(KosurfToolbar, EncodeState) {
   state.loading = true;
   EXPECT_EQ(
       "title=A%20%26%20B&url=https%3A%2F%2Fexample.com%2F%3Fq%3D1"
-      "&back=1&forward=0&loading=1&menu=0&orientation=auto",
+      "&back=1&forward=0&loading=1&menu=0&orientation=auto&article=na",
       Toolbar::EncodeState(state));
 }
 

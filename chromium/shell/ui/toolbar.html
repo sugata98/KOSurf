@@ -12,7 +12,7 @@
   /* Keep the strip stationary, including while a page loads. */
   .bar {
     display: grid;
-    grid-template-columns: repeat(3, var(--target)) minmax(0, 1fr) repeat(3, var(--target));
+    grid-template-columns: repeat(3, var(--target)) minmax(0, 1fr) repeat(4, var(--target));
     height: 112px;
     padding: 8px 12px;
     background: #111;
@@ -47,9 +47,13 @@
     background: white;
   }
   .page:active .path { color: #555; }
+  /* Article mode: lit (white, ink icon) while the page is in reading
+     format, so its state shows without opening anything. */
+  .bar .article[aria-pressed="true"] { color: black; background: white; }
+  .bar .article[aria-pressed="true"]:enabled:active { color: white; background: #111; }
   .loading .reload-icon, body:not(.loading) .stop-icon { display: none; }
   @media (max-width: 900px) {
-    .bar { grid-template-columns: repeat(3, var(--target)) minmax(0, 1fr) var(--target); }
+    .bar { grid-template-columns: repeat(3, var(--target)) minmax(0, 1fr) repeat(2, var(--target)); }
     .bar .optional { display: none; }
   }
 
@@ -154,6 +158,9 @@
     </button>
     <button id="page" class="page" aria-label="Edit address">
       <span id="where">kosurf</span><span class="path" id="path"></span>
+    </button>
+    <button id="article" class="article" aria-label="Article mode" aria-pressed="false" disabled>
+      <svg class="icon" viewBox="0 0 48 48" aria-hidden="true"><path d="M11 5h26v38H11zM17 14h14M17 21h14M17 28h14M17 35h8"/></svg>
     </button>
     <button class="optional" data-command="fullscreen" aria-label="Full screen">
       <svg class="icon" viewBox="0 0 48 48" aria-hidden="true"><path d="M8 20V8h12M28 8h12v12M40 28v12H28M20 40H8V28"/></svg>

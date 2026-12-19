@@ -5,21 +5,30 @@
 
 #include <algorithm>
 
+#include "base/command_line.h"
 #include "base/files/file_util.h"
+#include "base/strings/string_split.h"
+#include "base/task/sequenced_task_runner.h"
 #include "base/strings/string_util.h"
 #include "base/files/important_file_writer.h"
 #include "base/functional/bind.h"
+#include "base/functional/callback_helpers.h"
+#include "base/process/process.h"
 #include "base/logging.h"
 #include "base/task/thread_pool.h"
 #include "base/strings/utf_string_conversions.h"
+#include "content/public/browser/browser_context.h"
 #include "content/public/browser/navigation_controller.h"
+#include "content/public/browser/storage_partition.h"
 #include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/web_contents.h"
 #include "content/public/common/isolated_world_ids.h"
 #include "content/shell/browser/shell.h"
 #include "content/shell/browser/shell_platform_data_aura.h"
+#include "kosurf/shell/article_mode.h"
 #include "kosurf/shell/library.h"
 #include "kosurf/shell/positions.h"
+#include "services/network/public/mojom/cookie_manager.mojom.h"
 #include "ui/aura/window.h"
 #include "ui/aura/window_tree_host.h"
 #include "ui/ozone/platform/kosurf/kosurf_display.h"
@@ -53,6 +62,7 @@ ReaderWindow::ReaderWindow() = default;
 
 ReaderWindow::~ReaderWindow() {
   reading_.reset();
+  article_.reset();
   page_keyboard_.reset();
   page_keys_.reset();
   toolbar_.reset();
@@ -76,6 +86,7 @@ void ReaderWindow::Initialize(const gfx::Size& default_window_size) {
 
   page_keys_ = std::make_unique<PageKeys>(root, this);
   reading_ = std::make_unique<Reading>();
+  article_ = std::make_unique<ArticleMode>();
 
   // Orientation: the choice made last time (Auto-rotate by default), then
   // follow the tilt sensor. Read once at startup, like the positions file.
@@ -99,6 +110,7 @@ void ReaderWindow::CreatePlatformWindow(content::Shell* shell,
 void ReaderWindow::CleanUp(content::Shell* shell) {
   std::erase(shells_, shell);
   reading_->Track(active_contents());
+  article_->Track(active_contents());
   if (content::WebContents* contents = active_contents()) {
     aura::Window* view = contents->GetNativeView();
     view->Show();
@@ -113,6 +125,7 @@ void ReaderWindow::SetContents(content::Shell* shell) {
   shells_.push_back(shell);
 
   if (!toolbar_) {
+    StartCommandScript();
     toolbar_ = std::make_unique<Toolbar>(
         shell->web_contents()->GetBrowserContext(), this);
     container_->AddChild(toolbar_->native_view());
@@ -135,6 +148,7 @@ void ReaderWindow::SetContents(content::Shell* shell) {
   view->Show();
   shell->web_contents()->Focus();
   reading_->Track(shell->web_contents());
+  article_->Track(shell->web_contents());
   Layout();
   UpdateToolbar();
 }
@@ -244,6 +258,7 @@ void ReaderWindow::UpdateToolbar() {
   if (content::WebContents* contents = active_contents()) {
     state.title = contents->GetTitle();
     state.url = contents->GetVisibleURL();
+    state.article = article_->StateFor(state.url);
     state.can_go_back = contents->GetController().CanGoBack();
     state.can_go_forward = contents->GetController().CanGoForward();
     state.loading = contents->IsLoading();
@@ -315,25 +330,85 @@ void ReaderWindow::HandBack(const std::string& reason, const GURL& url) {
   std::string note = "reason=" + reason + "\n";
   if (Reading::ShouldTrack(url))
     note += "url=" + url.spec() + "\n";
+  // Write the note and every reading position to storage, then leave.
+  auto [positions_file, positions] = Positions::Get().Snapshot();
   base::ThreadPool::PostTaskAndReply(
       FROM_HERE, {base::MayBlock(), base::TaskShutdownBehavior::BLOCK_SHUTDOWN},
       base::BindOnce(
-          [](const std::string& note) {
+          [](const std::string& note, const base::FilePath& positions_file,
+             const std::string& positions) {
             const base::FilePath dir = Positions::DataDir();
             base::CreateDirectory(dir);
+            if (!positions_file.empty() &&
+                !base::ImportantFileWriter::WriteFileAtomically(
+                    positions_file, positions)) {
+              LOG(ERROR) << "kosurf: cannot write reading positions";
+            }
             if (!base::ImportantFileWriter::WriteFileAtomically(
                     dir.Append("handoff"), note)) {
               LOG(ERROR) << "kosurf: cannot write the handoff note";
             }
           },
-          note),
-      base::BindOnce(&ReaderWindow::CloseAll, weak_factory_.GetWeakPtr()));
+          note, positions_file, positions),
+      base::BindOnce(&ReaderWindow::Leave, weak_factory_.GetWeakPtr()));
 }
 
-void ReaderWindow::CloseAll() {
-  Positions::Get().Flush();
-  for (content::Shell* s : std::vector<raw_ptr<content::Shell>>(shells_))
-    s->Close();
+// Leaves without Chromium's full teardown, the way Chrome's own fast
+// shutdown does: everything kosurf keeps is already written, cookies are
+// flushed first, and page processes end when the browser goes. The full
+// teardown is slow on the Kobo and could stop on a compositor check
+// (FrameSinkManagerImpl's sink_map_.empty()) after a long session.
+void ReaderWindow::Leave() {
+  auto [done, on_timeout] = base::SplitOnceCallback(base::BindOnce([] {
+    LOG(INFO) << "kosurf: closing";
+    fflush(nullptr);
+    base::Process::TerminateCurrentProcessImmediately(0);
+  }));
+  // Don't let a stuck cookie store keep the screen from KOReader.
+  base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(
+      FROM_HERE, std::move(on_timeout), base::Seconds(2));
+  content::WebContents* page = active_contents();
+  if (!page) {
+    std::move(done).Run();
+    return;
+  }
+  page->GetBrowserContext()
+      ->GetDefaultStoragePartition()
+      ->GetCookieManagerForBrowserProcess()
+      ->FlushCookieStore(std::move(done));
+}
+
+// --kosurf-test-commands=menu:open,orientation:landscape,exit runs toolbar
+// commands three seconds apart, for testing on a computer without touch.
+void ReaderWindow::StartCommandScript() {
+  const std::string script =
+      base::CommandLine::ForCurrentProcess()->GetSwitchValueASCII(
+          "kosurf-test-commands");
+  if (script.empty())
+    return;
+  base::TimeDelta delay;
+  for (std::string_view step : base::SplitStringPiece(
+           script, ",", base::TRIM_WHITESPACE, base::SPLIT_WANT_NONEMPTY)) {
+    delay += base::Seconds(3);
+    const size_t colon = step.find(':');
+    std::string command(step.substr(0, colon));
+    std::string argument(colon == std::string_view::npos
+                             ? std::string_view()
+                             : step.substr(colon + 1));
+    base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(
+        FROM_HERE,
+        base::BindOnce(
+            [](base::WeakPtr<ReaderWindow> window, const std::string& command,
+               const std::string& argument) {
+              if (!window)
+                return;
+              LOG(INFO) << "kosurf: test command " << command << " "
+                        << argument;
+              window->OnToolbarCommand(command, argument);
+            },
+            weak_factory_.GetWeakPtr(), command, argument),
+        delay);
+  }
 }
 
 void ReaderWindow::OnToolbarCommand(const std::string& command,
@@ -379,6 +454,9 @@ void ReaderWindow::OnToolbarCommand(const std::string& command,
               },
               name));
     }
+  } else if (command == "article") {
+    article_->SetEnabled(argument == "on");
+    UpdateToolbar();
   } else if (command == "clean") {
     RequestCleanRefresh(/*full=*/true);
   } else if (command == "exit") {

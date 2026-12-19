@@ -17,6 +17,7 @@
 #include "content/shell/browser/shell_platform_delegate.h"
 #include "kosurf/shell/page_keyboard.h"
 #include "kosurf/shell/page_keys.h"
+#include "kosurf/shell/article_mode.h"
 #include "kosurf/shell/reading.h"
 #include "kosurf/shell/toolbar.h"
 #include "ui/aura/window_observer.h"
@@ -86,7 +87,9 @@ class ReaderWindow : public content::ShellPlatformDelegate,
  private:
   void Layout();
   void UpdateToolbar();
-  void CloseAll();
+  void StartCommandScript();
+  // Saves are done; flush cookies and exit (see .cc).
+  void Leave();
   // Leaves a note for the launcher (see kobo/README.md), then closes.
   void HandBack(const std::string& reason, const GURL& url);
   void SetMenuOpen(bool open);
@@ -100,6 +103,7 @@ class ReaderWindow : public content::ShellPlatformDelegate,
   std::unique_ptr<PageKeys> page_keys_;
   std::unique_ptr<PageKeyboard> page_keyboard_;
   std::unique_ptr<Reading> reading_;
+  std::unique_ptr<ArticleMode> article_;
 
   // Windows in the order they were opened; the last one is shown.
   std::vector<raw_ptr<content::Shell>> shells_;

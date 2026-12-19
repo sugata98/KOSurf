@@ -12,6 +12,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 
 #include "base/files/file_path.h"
 #include "base/files/important_file_writer.h"
@@ -57,6 +58,10 @@ class Positions : public base::ImportantFileWriter::DataSerializer {
 
   // Writes any pending change now, as before quitting.
   void Flush();
+
+  // The file and its contents as they stand, for writing synchronously on a
+  // blocking thread just before kosurf leaves. Empty path if not kept.
+  std::pair<base::FilePath, std::string> Snapshot();
 
   // The file format. Exposed for tests.
   static std::string Serialize(const std::map<std::string, Position>& map);

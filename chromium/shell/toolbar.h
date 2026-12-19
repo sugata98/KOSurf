@@ -41,6 +41,9 @@ class Toolbar : public content::WebContentsObserver {
     bool menu_open = false;
     // "auto", "portrait" or "landscape" (see orientation.h).
     std::string orientation = "auto";
+    // Article mode: "on", "off", or "na" where it does not apply (kosurf's
+    // own pages).
+    std::string article = "na";
 
     bool operator==(const State&) const = default;
   };

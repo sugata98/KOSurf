@@ -11,6 +11,8 @@ source_set("shell") {
   testonly = true
   visibility = [ ":*" ]
   sources = [
+    "article_mode.cc",
+    "article_mode.h",
     "kosurf_browser_client.cc",
     "kosurf_browser_client.h",
     "kosurf_main_delegate.cc",
@@ -40,6 +42,7 @@ source_set("shell") {
     "//content/shell:content_shell_lib",
     "//content/shell:pak",
     "//net",
+    "//services/network/public/mojom",
     "//ui/aura",
     "//ui/base/ime",
     "//ui/events",
@@ -72,6 +75,7 @@ test("kosurf_shell_unittests") {
 # The pages kosurf draws itself, next to the executable in ui/.
 copy("ui") {
   sources = [
+    "ui/article.js",
     "ui/bridge.js",
     "ui/keyboard.html",
     "ui/keyboard.js",
