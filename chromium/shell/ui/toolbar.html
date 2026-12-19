@@ -99,6 +99,45 @@
   .menu li svg.icon { stroke-width: 3.5; stroke-linecap: round; stroke-linejoin: round; width: 42px; height: 42px; }
   .menu li.leave { border-bottom: 0; margin-top: 24px; }
   .menu li.leave button { border-radius: 18px; border: var(--line) solid var(--ink); }
+
+  /* Screen orientation: a popover under its row, drawn with ink only (no
+     shadow blur or fade, which E Ink renders as grey mush). */
+  .menu li.orient { position: relative; }
+  .menu li.orient .value { margin-left: auto; color: var(--quiet); font-size: var(--small); }
+  .menu li.orient .value::after { content: ""; display: inline-block; width: 14px; height: 14px;
+    margin-left: 16px; border-right: 3px solid currentColor; border-bottom: 3px solid currentColor;
+    transform: translateY(-4px) rotate(45deg); }
+  .popover {
+    position: absolute; z-index: 2; right: 0; top: calc(100% - 8px);
+    width: min(560px, 100%);
+    background: var(--paper); color: var(--ink);
+    border: 3px solid var(--ink); border-radius: 24px;
+    box-shadow: 8px 8px 0 var(--ink);
+    padding: 8px 0;
+  }
+  .popover[hidden] { display: none; }
+  .popover::before { /* Points at the row's value. */
+    content: ""; position: absolute; top: -14px; right: 56px; width: 22px; height: 22px;
+    background: var(--paper); border-left: 3px solid var(--ink); border-top: 3px solid var(--ink);
+    transform: rotate(45deg);
+  }
+  .menu .popover button {
+    display: grid; grid-template-columns: 48px 1fr 48px; align-items: center; gap: 20px;
+    width: 100%; min-height: 104px; padding: 0 28px; text-align: left;
+    font-size: var(--body);
+  }
+  .menu .popover button:first-child { border-radius: 20px 20px 0 0; }
+  .menu .popover button:last-child { border-radius: 0 0 20px 20px; }
+  .menu .popover button + button { border-top: var(--line) solid var(--rule); }
+  .menu .popover button span { display: flex; flex-direction: column; gap: 4px; }
+  .menu .popover button small { font-size: var(--small); color: var(--quiet); }
+  .popover svg { width: 40px; height: 40px; fill: none; stroke: currentColor; stroke-width: 4;
+    stroke-linecap: round; stroke-linejoin: round; }
+  .popover .check { visibility: hidden; stroke-width: 5; }
+  .popover [aria-checked="true"] { font-weight: 700; }
+  .popover [aria-checked="true"] .check { visibility: visible; }
+  .menu .popover button:active { background: var(--ink); color: var(--paper); }
+  .menu .popover button:active small { color: var(--paper); }
 </style>
 </head>
 <body>
@@ -144,7 +183,14 @@
       <li><button data-command="reload" id="reload"><svg class="icon reload-icon" viewBox="0 0 48 48" aria-hidden="true"><path d="M40 19a17 17 0 1 0 0 11M40 6v13H27"/></svg><svg class="icon stop-icon" viewBox="0 0 48 48" aria-hidden="true"><path d="M11 11l26 26M11 37l26-26"/></svg><span>Reload page</span></button></li>
       <li><button data-command="library"><svg class="icon" viewBox="0 0 48 48" aria-hidden="true"><path d="M7 8h9v32H7zM23 8v32M31 10l10 29"/></svg>Library</button></li>
       <li><button data-command="fullscreen"><svg class="icon" viewBox="0 0 48 48" aria-hidden="true"><path d="M8 20V8h12M28 8h12v12M40 28v12H28M20 40H8V28"/></svg>Full screen</button></li>
-      <li><button data-command="rotate"><svg class="icon" viewBox="0 0 48 48" aria-hidden="true"><path d="M13 14H5V6M5 14a20 20 0 0 1 35 0M35 34h8v8M43 34a20 20 0 0 1-35 0M16 13h16v22H16z"/></svg>Rotate screen</button></li>
+      <li class="orient">
+        <button id="orientation" aria-haspopup="menu" aria-expanded="false" aria-controls="orientation-options"><svg class="icon" viewBox="0 0 48 48" aria-hidden="true"><path d="M13 14H5V6M5 14a20 20 0 0 1 35 0M35 34h8v8M43 34a20 20 0 0 1-35 0M16 13h16v22H16z"/></svg><span>Screen orientation</span><span class="value" id="orientation-value">Auto-rotate</span></button>
+        <div class="popover" id="orientation-options" role="menu" aria-label="Screen orientation" hidden>
+          <button role="menuitemradio" data-orientation="auto"><svg class="check" viewBox="0 0 48 48" aria-hidden="true"><path d="M10 25l9 9 19-20"/></svg><span>Auto-rotate<small>Turns with your Kobo</small></span></button>
+          <button role="menuitemradio" data-orientation="portrait"><svg class="check" viewBox="0 0 48 48" aria-hidden="true"><path d="M10 25l9 9 19-20"/></svg><span>Portrait</span><svg class="shape" viewBox="0 0 48 48" aria-hidden="true"><rect x="14" y="6" width="20" height="36" rx="4"/></svg></button>
+          <button role="menuitemradio" data-orientation="landscape"><svg class="check" viewBox="0 0 48 48" aria-hidden="true"><path d="M10 25l9 9 19-20"/></svg><span>Landscape</span><svg class="shape" viewBox="0 0 48 48" aria-hidden="true"><rect x="6" y="14" width="36" height="20" rx="4"/></svg></button>
+        </div>
+      </li>
       <li><button data-command="clean"><svg class="icon" viewBox="0 0 48 48" aria-hidden="true"><path d="M18 7Q18 25 3 26Q18 27 18 44Q19 27 34 26Q19 25 18 7ZM36 4v12M30 10h12"/></svg>Clear ghosting</button></li>
       <li class="leave"><button data-command="exit"><svg class="icon" viewBox="0 0 48 48" aria-hidden="true"><path d="M19 6H7v36h12M16 24h26M31 13l11 11-11 11"/></svg>Close kosurf</button></li>
     </ul>
