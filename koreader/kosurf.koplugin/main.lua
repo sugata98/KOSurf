@@ -158,8 +158,8 @@ function Kosurf:run(url)
         return
     end
 
-    local command = Launcher.command(self:dir(), url, Device.screen:getRotationMode())
-    logger.info("kosurf: running", command)
+    local command = Launcher.command(self:dir(), url, Device.screen:getRotationMode(), Device)
+    logger.info("kosurf: opening", url and "page" or "library")
     local code = Launcher.exit_code(os.execute(command))
     local failed = Launcher.reacquire_input(Device.input, Device, released)
 

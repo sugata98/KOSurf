@@ -45,3 +45,33 @@ unexpectedly and the plugin says where the log is.
 sh kobo/test-kosurf-sh.sh
 cd koreader/kosurf.koplugin && luajit spec/kosurf_launcher_spec.lua
 ```
+
+## Private test package
+
+The test layout uses the fixed path `/mnt/onboard/.adds/kosurf`. Its ELF
+interpreter points at the Debian ARM loader in that folder so Chromium child
+processes also use the packaged runtime. Keep the folder name unchanged.
+No system libraries or other KOReader plugins are replaced.
+
+Use a Debian 12 build environment with an armhf APT index, binutils,
+patchelf and dpkg. In a new directory, download the runtime packages listed
+in `runtime-packages.txt`. For current security updates, use the package
+names before the first underscore and request the armhf architecture
+(except for the architecture-independent font package).
+
+```sh
+bash tools/package-kobo.sh /path/to/out/kosurf /path/to/libkosurf-eink.so /path/to/debs /path/to/new-stage
+```
+
+For a fresh installation, copy the contents of the staging folder,
+including `.adds`, to the Kobo's USB volume. Place trusted HTML files in
+`kosurf/`. Safely eject, unplug and restart KOReader. Choose Tools → kosurf
+→ Library. To return, tap More → Close kosurf. In full screen, tap the top
+edge to bring back the toolbar. The browser runs without a sandbox. Keep
+test sessions offline and avoid account logins.
+
+If launch fails, keep `.adds/kosurf/data/kosurf.log` and the previous
+`kosurf.old.log`. To uninstall, exit kosurf, then remove only
+`.adds/koreader/plugins/kosurf.koplugin` and `.adds/kosurf` after backing
+up any reading progress under `.adds/kosurf/data`. The top-level
+`kosurf/` folder contains your articles and can be kept.

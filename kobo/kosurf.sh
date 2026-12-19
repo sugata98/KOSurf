@@ -38,7 +38,8 @@ rm -f "${DATA}/handoff"
 [ -f "${DATA}/kosurf.log" ] && mv -f "${DATA}/kosurf.log" "${DATA}/kosurf.old.log"
 
 export KOSURF_EINK_LIB="${KOSURF_DIR}/libkosurf-eink.so"
-export LD_LIBRARY_PATH="${KOSURF_DIR}/lib${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
+unset LD_PRELOAD LD_LIBRARY_PATH
+export FONTCONFIG_FILE="${KOSURF_DIR}/fonts/fonts.conf"
 export TMPDIR="${DATA}/tmp"
 export HOME="${DATA}"
 # Fonts kosurf ships with, for its own pages and for the web.
@@ -46,22 +47,19 @@ export HOME="${DATA}"
 
 cd "${KOSURF_DIR}" || exit 1
 
-# The address is passed as one argument and never read by the shell.
-if [ -n "$1" ]; then
-  ./kosurf \
-    --user-data-dir="${DATA}/profile" \
-    --kosurf-data="${DATA}" \
-    --kosurf-library="${LIBRARY}" \
-    --kosurf-rotation="${ROTATION}" \
-    -- "$1" >"${DATA}/kosurf.log" 2>&1
-else
-  ./kosurf \
-    --user-data-dir="${DATA}/profile" \
-    --kosurf-data="${DATA}" \
-    --kosurf-library="${LIBRARY}" \
-    --kosurf-rotation="${ROTATION}" \
-    >"${DATA}/kosurf.log" 2>&1
-fi
+# Scope the ARM runtime to Chromium and its children only.
+ulimit -c 0
+LD_LIBRARY_PATH="${KOSURF_DIR}/lib" ./kosurf \
+  --ozone-platform=kosurf --no-zygote --no-sandbox \
+  --disable-gpu --in-process-gpu --disable-gpu-compositing \
+  --disable-software-rasterizer --disable-dev-shm-usage \
+  --enable-low-end-device-mode --renderer-process-limit=2 \
+  --disable-smooth-scrolling --disable-background-networking \
+  --disable-component-update --mute-audio --js-flags=--jitless \
+  --enable-features=NetworkServiceInProcess2 --enable-logging=stderr \
+  --disk-cache-size=16777216 --user-data-dir="${DATA}/profile" \
+  --kosurf-data="${DATA}" --kosurf-library="${LIBRARY}" \
+  --kosurf-rotation="${ROTATION}" -- "$@" >"${DATA}/kosurf.log" 2>&1
 status=$?
 
 # Make sure positions and the handoff note are on the storage before the

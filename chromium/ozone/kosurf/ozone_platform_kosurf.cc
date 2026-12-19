@@ -11,6 +11,7 @@
 #include "ui/base/cursor/cursor_factory.h"
 #include "ui/base/ime/input_method_minimal.h"
 #include "ui/display/types/native_display_delegate.h"
+#include "ui/events/devices/device_data_manager.h"
 #include "ui/events/ozone/device/device_manager.h"
 #include "ui/events/ozone/evdev/event_factory_evdev.h"
 #include "ui/events/ozone/layout/keyboard_layout_engine_manager.h"
@@ -83,6 +84,8 @@ class OzonePlatformKosurf : public OzonePlatform {
     // the framebuffer.
     kosurf::SetPanelSize(kosurf::Framebuffer::ProbeSize());
 
+    // TouchMapper registers before Aura initializes the input device list.
+    DeviceDataManager::CreateInstance();
     device_manager_ = CreateDeviceManager();
     keyboard_layout_engine_ = std::make_unique<StubKeyboardLayoutEngine>();
     KeyboardLayoutEngineManager::SetKeyboardLayoutEngine(
@@ -91,6 +94,9 @@ class OzonePlatformKosurf : public OzonePlatform {
     event_factory_ = std::make_unique<EventFactoryEvdev>(
         /*cursor=*/nullptr, device_manager_.get(),
         KeyboardLayoutEngineManager::GetKeyboardLayoutEngine());
+    // content_shell can attach the first window before the Ozone hook.
+    event_factory_->SetUserInputTaskRunner(
+        base::SingleThreadTaskRunner::GetCurrentDefault());
     touch_mapper_ = std::make_unique<kosurf::TouchMapper>();
 
     overlay_manager_ = std::make_unique<StubOverlayManager>();
@@ -112,6 +118,8 @@ class OzonePlatformKosurf : public OzonePlatform {
       base::OnceCallback<void()> shutdown_cb,
       scoped_refptr<base::SingleThreadTaskRunner> user_input_task_runner)
       override {
+    if (!user_input_task_runner)
+      return;
     event_factory_->SetUserInputTaskRunner(std::move(user_input_task_runner));
   }
 

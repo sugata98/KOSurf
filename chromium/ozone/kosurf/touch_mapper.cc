@@ -120,7 +120,8 @@ TouchMapper::TouchMapper() : quirks_(TouchQuirks::FromFlags(QuirkFlags())) {
 
 TouchMapper::~TouchMapper() {
   RemoveDisplayObserver(this);
-  ui::DeviceDataManager::GetInstance()->RemoveObserver(this);
+  if (ui::DeviceDataManager::HasInstance())
+    ui::DeviceDataManager::GetInstance()->RemoveObserver(this);
 }
 
 void TouchMapper::OnInputDeviceConfigurationChanged(

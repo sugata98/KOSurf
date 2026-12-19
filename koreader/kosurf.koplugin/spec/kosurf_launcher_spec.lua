@@ -33,6 +33,9 @@ check("address file", L.address("file:///mnt/onboard/kosurf/a.html"), "file:///m
 check("address empty", L.address("   "), nil)
 check("address spaces inside", L.address("two words"), nil)
 
+check("Libra Colour touch", L.command("/k", nil, 1, {
+    touch_switch_xy = true, touch_mirrored_y = true,
+}), "KOSURF_TOUCH=swap,mirror-y KOSURF_ROTATION=90 sh '/k/kosurf.sh'")
 check("command library", L.command("/k", nil, 0), "KOSURF_ROTATION=0 sh '/k/kosurf.sh'")
 check("command url", L.command("/mnt/onboard/.adds/kosurf", "https://x.y/a'b", 1),
       [[KOSURF_ROTATION=90 sh '/mnt/onboard/.adds/kosurf/kosurf.sh' 'https://x.y/a'\''b']])
