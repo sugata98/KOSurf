@@ -54,6 +54,32 @@
 
 static const char *start_page = "file://" ENGINE_DIR "/start.html";
 
+
+// Compatibility is requested by launching directly into a shared artifact.
+static gboolean artifact_mode;
+static gboolean artifact_committed;
+
+static GUri *artifact_parse_https(const char *uri) {
+  if (!uri) return NULL;
+  GUri *parsed = g_uri_parse(uri, G_URI_FLAGS_ENCODED, NULL);
+  if (!parsed) return NULL;
+  int port = g_uri_get_port(parsed);
+  if (g_ascii_strcasecmp(g_uri_get_scheme(parsed), "https") ||
+      g_uri_get_userinfo(parsed) || !g_uri_get_host(parsed) ||
+      (port != -1 && port != 443)) {
+    g_uri_unref(parsed);
+    return NULL;
+  }
+  return parsed;
+}
+
+static gboolean is_artifact_url(const char *uri) {
+  g_autoptr(GUri) parsed = artifact_parse_https(uri);
+  return parsed && !g_ascii_strcasecmp(g_uri_get_host(parsed), "claude.ai") &&
+      g_str_has_prefix(g_uri_get_path(parsed), "/artifact/") &&
+      g_uri_get_path(parsed)[sizeof("/artifact/") - 1];
+}
+
 // ---------------------------------------------------------------- screen
 //
 // Everything is drawn into a canvas in the reader's orientation (LW x LH),
@@ -334,7 +360,8 @@ static void go_to(const char *in) {
     snprintf(uri, sizeof uri, "https://duckduckgo.com/html/?q=%s", q);
     g_free(q);
   }
-  webkit_web_view_load_uri(view, uri);
+  if (!artifact_mode || is_artifact_url(uri))
+    webkit_web_view_load_uri(view, uri);
 }
 
 static void press_key(int i) {
@@ -772,14 +799,23 @@ static void write_handoff(void) {
   const char *uri = view ? webkit_web_view_get_uri(view) : NULL;
   fprintf(f, "reason=%s\n", quit_reason);
   // Never copy sign-in query parameters or fragments to KOReader settings.
-  if (uri && (g_str_has_prefix(uri, "https://") || g_str_has_prefix(uri, "http://")) &&
+  if ((!artifact_mode || is_artifact_url(uri)) && uri &&
+      (g_str_has_prefix(uri, "https://") || g_str_has_prefix(uri, "http://")) &&
       !strpbrk(uri, "\r\n?#") && !strchr(uri, '@'))
     fprintf(f, "url=%s\n", uri);
   if (fclose(f) == 0) rename(tmp, path);
 }
 
 static void on_load(WebKitWebView *v, WebKitLoadEvent ev, gpointer d) {
-  (void)v; (void)d;
+  (void)d;
+  if (artifact_mode && ev == WEBKIT_LOAD_COMMITTED) {
+    if (!is_artifact_url(webkit_web_view_get_uri(v))) {
+      webkit_web_view_stop_loading(v);
+      g_main_loop_quit(loop);
+      return;
+    }
+    artifact_committed = TRUE;
+  }
   if (ev == WEBKIT_LOAD_STARTED) { cancel_focus(); page_stopped = 0; }
   loading = ev != WEBKIT_LOAD_FINISHED;
   if (ev == WEBKIT_LOAD_STARTED || ev == WEBKIT_LOAD_FINISHED) {
@@ -791,7 +827,9 @@ static void on_load(WebKitWebView *v, WebKitLoadEvent ev, gpointer d) {
 static WebKitWebView *on_create(WebKitWebView *v, WebKitNavigationAction *a, gpointer d) {
   (void)d;
   // One page at a time: open new windows in this view.
-  webkit_web_view_load_request(v, webkit_navigation_action_get_request(a));
+  WebKitURIRequest *request = webkit_navigation_action_get_request(a);
+  if (!artifact_mode || is_artifact_url(webkit_uri_request_get_uri(request)))
+    webkit_web_view_load_request(v, request);
   return NULL;
 }
 
@@ -809,7 +847,12 @@ static void on_crash(WebKitWebView *v, WebKitWebProcessTerminationReason r, gpoi
 }
 
 static void on_uri(GObject *o, GParamSpec *p, gpointer d) {
-  (void)o; (void)p; (void)d;
+  (void)p; (void)d;
+  if (artifact_committed && !is_artifact_url(webkit_web_view_get_uri(WEBKIT_WEB_VIEW(o)))) {
+    webkit_web_view_stop_loading(WEBKIT_WEB_VIEW(o));
+    g_main_loop_quit(loop);
+    return;
+  }
   if (!url_editing) draw_bar();
 }
 
@@ -817,6 +860,102 @@ static gboolean on_signal(gpointer d) {
   (void)d;
   g_main_loop_quit(loop);
   return G_SOURCE_REMOVE;
+}
+
+// Keep the filter attached for the entire lifetime of a compatibility view.
+#define ARTIFACT_TOP "^https://claude\\\\.ai(:443)?/artifact/[^?#]"
+#define ARTIFACT_ALLOW_ORIGIN(origin) \
+    "{\"trigger\":{\"url-filter\":\"" origin "\"," \
+      "\"top-url-filter-is-case-sensitive\":true,\"if-top-url\":[\"" ARTIFACT_TOP "\"]}," \
+      "\"action\":{\"type\":\"ignore-previous-rules\"}},"
+static const char artifact_rules[] =
+    "[{\"trigger\":{\"url-filter\":\".*\"},\"action\":{\"type\":\"block\"}},"
+    ARTIFACT_ALLOW_ORIGIN("^https://claude\\\\.ai(:443)?/")
+    ARTIFACT_ALLOW_ORIGIN("^https://claudeusercontent\\\\.com(:443)?/")
+    ARTIFACT_ALLOW_ORIGIN("^https://[a-z0-9.-]+\\\\.claudeusercontent\\\\.com(:443)?/")
+    "{\"trigger\":{\"url-filter\":\".*\",\"resource-type\":[\"top-document\"]},"
+      "\"action\":{\"type\":\"block\"}},"
+    "{\"trigger\":{\"url-filter\":\"" ARTIFACT_TOP "\","
+      "\"url-filter-is-case-sensitive\":true,\"resource-type\":[\"top-document\"]},"
+      "\"action\":{\"type\":\"ignore-previous-rules\"}}]";
+
+typedef struct {
+  GMainLoop *loop;
+  WebKitUserContentFilter *filter;
+} ArtifactFilterLoad;
+
+static void artifact_filter_saved(GObject *source, GAsyncResult *result, gpointer data) {
+  ArtifactFilterLoad *load = data;
+  load->filter = webkit_user_content_filter_store_save_finish(
+      WEBKIT_USER_CONTENT_FILTER_STORE(source), result, NULL);
+  g_main_loop_quit(load->loop);
+}
+
+static gboolean install_artifact_filter(WebKitUserContentManager *manager,
+                                        WebKitSettings *settings) {
+  // These workers can outlive the document the URL rules are anchored to.
+  WebKitFeatureList *features = webkit_settings_get_all_features();
+  gboolean service_workers_disabled = FALSE;
+  for (gsize i = 0; i < webkit_feature_list_get_length(features); i++) {
+    WebKitFeature *feature = webkit_feature_list_get(features, i);
+    const char *id = webkit_feature_get_identifier(feature);
+    if (!strcmp(id, "ServiceWorkers") || !strcmp(id, "SharedWorker")) {
+      webkit_settings_set_feature_enabled(settings, feature, FALSE);
+      if (!strcmp(id, "ServiceWorkers"))
+        service_workers_disabled = !webkit_settings_get_feature_enabled(settings, feature);
+    }
+  }
+  webkit_feature_list_unref(features);
+  if (!service_workers_disabled) return FALSE;
+
+  g_autofree char *path = g_build_filename(home, "cache", "content-filters", NULL);
+  if (g_mkdir_with_parents(path, 0700) < 0) return FALSE;
+  g_autoptr(WebKitUserContentFilterStore) store = webkit_user_content_filter_store_new(path);
+  g_autoptr(GBytes) bytes = g_bytes_new_static(artifact_rules, sizeof artifact_rules - 1);
+  ArtifactFilterLoad load = {g_main_loop_new(NULL, FALSE), NULL};
+  webkit_user_content_filter_store_save(store, "artifact-compat", bytes, NULL,
+                                        artifact_filter_saved, &load);
+  g_main_loop_run(load.loop);
+  g_main_loop_unref(load.loop);
+  if (!load.filter) return FALSE;
+  webkit_user_content_manager_add_filter(manager, load.filter);
+  webkit_user_content_filter_unref(load.filter);
+  return TRUE;
+}
+
+static const char *artifact_resource_category(const char *uri) {
+  g_autoptr(GUri) parsed = artifact_parse_https(uri);
+  if (!parsed) return "other";
+  const char *host = g_uri_get_host(parsed);
+  if (!g_ascii_strcasecmp(host, "claude.ai")) return "claude.ai";
+  g_autofree char *lower = g_ascii_strdown(host, -1);
+  if (!strcmp(lower, "claudeusercontent.com") ||
+      g_str_has_suffix(lower, ".claudeusercontent.com")) return "claudeusercontent.com";
+  return "other";
+}
+
+static void artifact_resource_failed(WebKitWebResource *resource, GError *error,
+                                     gpointer data) {
+  (void)data;
+  printf("artifact resource %s failed (%d)\n",
+         artifact_resource_category(webkit_web_resource_get_uri(resource)), error->code);
+}
+
+static void artifact_resource_finished(WebKitWebResource *resource, gpointer data) {
+  (void)data;
+  WebKitURIResponse *response = webkit_web_resource_get_response(resource);
+  if (!response) return;
+  guint status = webkit_uri_response_get_status_code(response);
+  if (status >= 400)
+    printf("artifact resource %s HTTP %u\n",
+           artifact_resource_category(webkit_web_resource_get_uri(resource)), status);
+}
+
+static void artifact_resource_started(WebKitWebView *v, WebKitWebResource *resource,
+                                      WebKitURIRequest *request, gpointer data) {
+  (void)v; (void)request; (void)data;
+  g_signal_connect(resource, "failed", G_CALLBACK(artifact_resource_failed), NULL);
+  g_signal_connect(resource, "finished", G_CALLBACK(artifact_resource_finished), NULL);
 }
 
 // Cookies, site data and the cache live in the saved profile, so a sign-in
@@ -972,9 +1111,19 @@ int main(int argc, char **argv) {
   webkit_settings_set_enable_smooth_scrolling(s, FALSE);
   webkit_settings_set_enable_page_cache(s, FALSE);
   webkit_settings_set_enable_write_console_messages_to_stdout(s, selftest);
+  g_autoptr(WebKitUserContentManager) content = webkit_user_content_manager_new();
+  g_autoptr(WebKitNetworkSession) session = open_session();
+  if (!selftest && argc > 1 && is_artifact_url(argv[1])) {
+    artifact_mode = install_artifact_filter(content, s);
+    fprintf(stderr, "artifact compatibility %s\n", artifact_mode ? "enabled" : "unavailable");
+    if (artifact_mode)
+      webkit_cookie_manager_set_accept_policy(webkit_network_session_get_cookie_manager(session),
+                                              WEBKIT_COOKIE_POLICY_ACCEPT_ALWAYS);
+  }
   view = WEBKIT_WEB_VIEW(g_object_new(WEBKIT_TYPE_WEB_VIEW,
       "backend", webkit_web_view_backend_new(vb, NULL, NULL), "settings", s,
-      "network-session", open_session(), "web-context", open_context(), NULL));
+      "network-session", session, "web-context", open_context(),
+      "user-content-manager", content, NULL));
   wpe_view_backend_dispatch_set_device_scale_factor(vb, SCALE);
   wpe_view_backend_add_activity_state(vb, wpe_view_activity_state_visible |
       wpe_view_activity_state_focused | wpe_view_activity_state_in_window);
@@ -982,6 +1131,8 @@ int main(int argc, char **argv) {
   g_signal_connect(view, "create", G_CALLBACK(on_create), NULL);
   g_signal_connect(view, "web-process-terminated", G_CALLBACK(on_crash), NULL);
   g_signal_connect(view, "notify::uri", G_CALLBACK(on_uri), NULL);
+  if (artifact_mode)
+    g_signal_connect(view, "resource-load-started", G_CALLBACK(artifact_resource_started), NULL);
 
   loop = g_main_loop_new(NULL, FALSE);
   g_unix_signal_add(SIGTERM, on_signal, NULL);
@@ -997,10 +1148,14 @@ int main(int argc, char **argv) {
   } else {
     open_input();
     if (touch_fd < 0) { fprintf(stderr, "no touch screen\n"); return 6; }
-    if (argc > 1 && *argv[1]) go_to(argv[1]);
+    if (artifact_mode) webkit_web_view_load_uri(view, argv[1]);
+    else if (argc > 1 && *argv[1]) go_to(argv[1]);
     else webkit_web_view_load_uri(view, start_page);
   }
   g_main_loop_run(loop);
+  if (artifact_mode)
+    webkit_cookie_manager_set_accept_policy(webkit_network_session_get_cookie_manager(session),
+                                            WEBKIT_COOKIE_POLICY_ACCEPT_NO_THIRD_PARTY);
   if (!selftest) write_handoff();
   goodbye();
   printf("%lld closed (%s) after %d frames\n", now_ms(), quit_reason, frames);
