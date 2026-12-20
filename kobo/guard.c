@@ -204,6 +204,9 @@ static int supervise(char **argv) {
   // the screen, the input devices or the saved profile.
   kill(-child,SIGKILL);
   if (got==child && WIFEXITED(result)) status=WEXITSTATUS(result);
+  // A browser that crashed is reported as the shell would (128 + signal),
+  // not as 125, which means this guard itself refused to start it.
+  else if (got==child && WIFSIGNALED(result)) status=128+WTERMSIG(result);
 restore:
   while (granted) {
     int fd=fds[--granted];

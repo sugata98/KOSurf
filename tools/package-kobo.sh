@@ -39,7 +39,7 @@ cp "$src"/{LICENSE,NOTICE.md,kobo/kosurf.sh} "$app/"
 cp "$src"/koreader/kosurf.koplugin/*.lua "$plugin/"
 cp "$out"/{kosurf,content_shell.pak,icudtl.dat,snapshot_blob.bin,v8_context_snapshot.bin} "$app/"
 # ANGLE and SwiftShader, loaded from next to kosurf when a page uses WebGL.
-cp "$out"/{libEGL.so,libGLESv2.so,libvk_swiftshader.so,vk_swiftshader_icd.json} "$app/"
+cp "$out"/{libEGL.so,libGLESv2.so,libvulkan.so.1,libvk_swiftshader.so,vk_swiftshader_icd.json} "$app/"
 cp "$out"/ui/{*.html,*.css,article.js,bridge.js,keyboard.js,library.js,toolbar.js,en-US.pak} "$app/ui/"
 cp -R "$src/kobo/fonts" "$app/ui/fonts"
 cp "$ink" "$app/libkosurf-eink.so"
@@ -50,7 +50,7 @@ gzip -9 "$app/profile-empty.img"
 cd "$app"
 chmod +x kosurf kosurf.sh lib/ld-linux-armhf.so.3
 patchelf --set-interpreter /mnt/onboard/.adds/kosurf/lib/ld-linux-armhf.so.3 kosurf
-for f in kosurf libkosurf-eink.so libEGL.so libGLESv2.so libvk_swiftshader.so lib/*.so*; do
+for f in kosurf libkosurf-eink.so libEGL.so libGLESv2.so libvulkan.so.1 libvk_swiftshader.so lib/*.so*; do
   readelf -d "$f" | sed -n 's/.*(NEEDED).*\[\(.*\)\].*/\1/p'
 done | sort -u | while read -r name; do
   test -f "lib/$name" || { echo "Missing $name" >&2; exit 1; }
