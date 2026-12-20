@@ -20,6 +20,7 @@
 #include "base/timer/timer.h"
 #include "kosurf/shell/toolbar.h"
 #include "ui/base/ime/input_method_observer.h"
+#include "ui/base/ime/text_input_type.h"
 #include "ui/events/keycodes/dom/dom_key.h"
 #include "ui/events/keycodes/keyboard_codes.h"
 
@@ -100,6 +101,7 @@ class PageKeyboard : public ui::InputMethodObserver, public Toolbar::Delegate {
   raw_ptr<Delegate> delegate_;
   std::unique_ptr<Toolbar> view_;
   bool visible_ = false;
+  ui::TextInputType last_type_ = ui::TEXT_INPUT_TYPE_NONE;
   // Focus moving from one field to the next passes through "no field"; wait
   // briefly before hiding so the keyboard does not flash off and on.
   base::OneShotTimer hide_timer_;

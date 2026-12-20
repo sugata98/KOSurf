@@ -6,6 +6,7 @@
 #include <tuple>
 
 #include "base/functional/callback_helpers.h"
+#include "base/logging.h"
 #include "base/strings/utf_string_conversions.h"
 #include "base/time/time.h"
 #include "content/public/browser/render_frame_host.h"
@@ -106,8 +107,14 @@ std::optional<PageKeyboard::KeyStroke> PageKeyboard::StrokeFor(char16_t c) {
 }
 
 void PageKeyboard::OnTextInputStateChanged(const ui::TextInputClient* client) {
-  const bool field = client &&
-                     client->GetTextInputType() != ui::TEXT_INPUT_TYPE_NONE;
+  const ui::TextInputType type =
+      client ? client->GetTextInputType() : ui::TEXT_INPUT_TYPE_NONE;
+  const bool field = type != ui::TEXT_INPUT_TYPE_NONE;
+  if (type != last_type_) {
+    // Says when a page field gains or loses focus, for keyboard reports.
+    LOG(INFO) << "KOSurf: text input type " << static_cast<int>(type);
+    last_type_ = type;
+  }
   if (field) {
     hide_timer_.Stop();
     if (!visible_) {
