@@ -1,0 +1,13 @@
+# Debian armhf packages in the KOSurf WebKit root image (dependencies follow).
+libwpewebkit-2.0-1
+libwpebackend-fdo-1.0-1
+libfreetype6
+glib-networking
+gsettings-desktop-schemas
+shared-mime-info
+ca-certificates
+fonts-dejavu-core
+# Software OpenGL: WebKit needs an EGL display even when Skia draws on the CPU.
+libegl-mesa0
+libgles2
+libgl1-mesa-dri

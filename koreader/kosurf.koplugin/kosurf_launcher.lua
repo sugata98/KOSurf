@@ -9,6 +9,11 @@
 local Launcher = {}
 
 Launcher.DEFAULT_DIR = "/mnt/onboard/.adds/kosurf"
+-- kosurf.sh (WebKit) when it gives up switching to or from the artifact
+-- view: browsing had started, unlike the guard's refusal (125).
+Launcher.SWITCH_FAILED = 3
+-- KOSurf built on WebKit, installed beside the Chromium build.
+Launcher.WEBKIT_DIR = "/mnt/onboard/.adds/kosurf-webkit"
 
 -- One shell word, whatever the text holds.
 function Launcher.quote(text)
@@ -65,6 +70,17 @@ function Launcher.exit_code(a, _, c)
     return tonumber(c) or 1
 end
 
+-- A verification redirect is temporary. Resume from the ordinary login
+-- page so the site can decide whether a new check is needed.
+function Launcher.resume_url(url)
+    if type(url) ~= "string" then return nil end
+    local path = url:match("^[^?#]+")
+    if path and path:lower():match("^https://claude%.ai/api/challenge_redirect/?$") then
+        return "https://claude.ai/login"
+    end
+    return url
+end
+
 -- The note KOSurf leaves in data/handoff: "reason=sleep" or "reason=exit",
 -- and the page you were on as "url=...".
 function Launcher.parse_handoff(text)
@@ -75,7 +91,7 @@ function Launcher.parse_handoff(text)
         if key == "reason" and (value == "sleep" or value == "exit") then
             note.reason = value
         elseif key == "url" and value:find("^%a[%w+.-]*:") then
-            note.url = value
+            note.url = Launcher.resume_url(value)
         end
     end
     return note

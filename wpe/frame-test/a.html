@@ -1,0 +1,27 @@
+<!doctype html>
+<!-- KOSurf --self-test: the middle frame, which tries to switch the frame below. -->
+<meta charset="utf-8">
+<title>Frame A</title>
+<article>
+  <h1>Frame A</h1>
+  <p>A frame between the page and another frame. Its own script tries to
+  switch Article mode in the frame below it; only KOSurf may.</p>
+  <iframe src="b.html" width="500" height="400"></iframe>
+</article>
+<script>
+const report = (frame, value) => top.postMessage({frame, value}, '*');
+const marked = () => report('a', document.documentElement.hasAttribute('data-kosurf-article'));
+new MutationObserver(marked).observe(document.documentElement, {attributes: true});
+marked();
+document.querySelector('iframe').addEventListener('load', () => {
+  const below = document.querySelector('iframe').contentWindow;
+  // Every way this page has: the handler, the old message, and the function.
+  const handler = window.webkit && webkit.messageHandlers && webkit.messageHandlers.kosurfArticle;
+  report('channel', typeof handler);
+  try { handler && handler.postMessage(true); } catch (e) {}
+  for (const data of [{kosurfArticle: true, on: true}, {kosurfArticle: '', on: true}, 'on'])
+    try { below.postMessage(data, '*'); } catch (e) {}
+  try { window.kosurfArticle && window.kosurfArticle(true); } catch (e) {}
+  report('function', typeof window.kosurfArticle);
+});
+</script>

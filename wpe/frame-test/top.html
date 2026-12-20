@@ -1,0 +1,13 @@
+<!doctype html>
+<!-- KOSurf --self-test: Article mode in nested frames. Copyright (C) 2026 Sugata Roy, GPL-3.0-or-later -->
+<meta charset="utf-8">
+<title>Frame test</title>
+<h1>Frame test</h1>
+<p>The frames below report whether Article mode is on in them.</p>
+<iframe src="a.html" width="600" height="600"></iframe>
+<script>
+window.frameState = {};
+addEventListener('message', (e) => {
+  if (e.data && typeof e.data.frame === 'string') window.frameState[e.data.frame] = e.data.value;
+});
+</script>

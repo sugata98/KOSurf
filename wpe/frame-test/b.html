@@ -1,0 +1,16 @@
+<!doctype html>
+<!-- KOSurf --self-test: the innermost frame. -->
+<meta charset="utf-8">
+<title>Frame B</title>
+<article>
+  <h1>Frame B</h1>
+  <p>The innermost frame. Article mode must change here only when KOSurf
+  switches it, never when the frame above asks.</p>
+  <p>Some more text, so that the page reads as an article.</p>
+</article>
+<script>
+const marked = () => top.postMessage({frame: 'b',
+    value: document.documentElement.hasAttribute('data-kosurf-article')}, '*');
+new MutationObserver(marked).observe(document.documentElement, {attributes: true});
+marked();
+</script>

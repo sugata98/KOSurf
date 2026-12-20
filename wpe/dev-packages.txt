@@ -1,0 +1,16 @@
+# Headers for building kosurf-wpe against the image's libraries (not shipped).
+libwpewebkit-2.0-dev
+libwpe-1.0-dev
+libwpebackend-fdo-1.0-dev
+libsoup-3.0-dev
+libglib2.0-dev
+libwayland-dev
+libfreetype-dev
+libxkbcommon-dev
+libepoxy-dev
+libegl-dev
+libgles-dev
+libgl-dev
+libdrm-dev
+libc6-dev
+linux-libc-dev

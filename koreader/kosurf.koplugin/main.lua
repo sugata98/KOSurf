@@ -3,8 +3,9 @@
 --
 -- KOSurf in KOReader's Tools menu. KOReader hands KOSurf the screen and the
 -- buttons, waits while you browse, and takes them back when KOSurf closes.
--- The power button closes KOSurf too: the Kobo then sleeps as usual and
--- KOSurf reopens on the same page when it wakes.
+-- The power button puts the Kobo to sleep. The WebKit engine stays open and
+-- wakes on its page; the Chromium engine closes, the Kobo sleeps as usual,
+-- and KOSurf reopens on the same page when it wakes.
 
 local Device = require("device")
 local InfoMessage = require("ui/widget/infomessage")
@@ -26,16 +27,42 @@ local Kosurf = WidgetContainer:extend{
 
 function Kosurf:init()
     self.settings = G_reader_settings:readSetting("kosurf", {})
+    local resume = Launcher.resume_url(self.settings.last_url)
+    if resume ~= self.settings.last_url then
+        self.settings.last_url = resume
+        self:save()
+    end
     self.ui.menu:registerToMainMenu(self)
 end
 
-function Kosurf:dir()
-    return self.settings.dir or Launcher.DEFAULT_DIR
+local function file(path)
+    return lfs.attributes(path, "mode") == "file"
 end
 
-function Kosurf:isInstalled()
-    return lfs.attributes(self:dir() .. "/kosurf.sh", "mode") == "file"
-        and lfs.attributes(self:dir() .. "/kosurf", "mode") == "file"
+-- Each engine's folder holds kosurf.sh and either the Chromium browser
+-- (kosurf) or the whole WebKit engine: its image and the guard that starts
+-- it. A half-copied WebKit folder doesn't count as installed.
+local function installed(dir)
+    return file(dir .. "/kosurf.sh")
+        and (file(dir .. "/kosurf")
+             or (file(dir .. "/engine.img") and file(dir .. "/kosurf-wpe-guard")
+                 and file(dir .. "/kosurf-wpe-power")))
+end
+
+-- The engine to use. Chromium stays the default, so updating doesn't move
+-- anyone to WebKit (a separate profile, without their sign-ins): WebKit
+-- when it is chosen in the menu, or when it is the only one installed.
+-- Saved pages are Chromium's: the Library opens there while it is
+-- installed. An explicit folder (settings.dir) overrides all of this.
+function Kosurf:dir(for_library)
+    if self.settings.dir then return self.settings.dir end
+    local chromium = installed(Launcher.DEFAULT_DIR)
+    if for_library and chromium then return Launcher.DEFAULT_DIR end
+    if installed(Launcher.WEBKIT_DIR)
+            and (self.settings.engine == "webkit" or not chromium) then
+        return Launcher.WEBKIT_DIR
+    end
+    return Launcher.DEFAULT_DIR
 end
 
 local function host(url)
@@ -52,7 +79,7 @@ function Kosurf:addToMainMenu(menu_items)
                 help_text = T(_("Pages you saved to %1."), "kosurf/"),
                 callback = function(menu)
                     if menu then menu:closeMenu() end
-                    self:open(nil)
+                    self:open(nil, nil, self:dir(true))
                 end,
             },
             {
@@ -76,6 +103,19 @@ function Kosurf:addToMainMenu(menu_items)
                     self:askForAddress(menu)
                 end,
                 separator = true,
+            },
+            {
+                text = _("Use the WebKit engine"),
+                help_text = _("Switch between WebKit and Chromium. Each engine keeps its own browsing data. Sign-in compatibility varies by site. The Library stays in Chromium, where pages are saved."),
+                enabled_func = function()
+                    return not self.settings.dir
+                        and installed(Launcher.WEBKIT_DIR) and installed(Launcher.DEFAULT_DIR)
+                end,
+                checked_func = function() return self:dir() == Launcher.WEBKIT_DIR end,
+                callback = function()
+                    self.settings.engine = self:dir() == Launcher.WEBKIT_DIR and "chromium" or "webkit"
+                    self:save()
+                end,
             },
             {
                 text = _("Turn off Wi-Fi when KOSurf closes"),
@@ -134,17 +174,19 @@ local function sleepBlocked()
     return Device.isMTK and Device:isMTK() and Device.powerd and Device.powerd:isCharging()
 end
 
-function Kosurf:open(url, wake)
-    if not self:isInstalled() then
+-- `dir` picks the engine; by default the one chosen for browsing.
+function Kosurf:open(url, wake, dir)
+    dir = dir or self:dir()
+    if not installed(dir) then
         UIManager:show(InfoMessage:new{
-            text = T(_("KOSurf isn't installed. Copy it to %1 on the Kobo."), self:dir()),
+            text = T(_("KOSurf isn't installed. Copy it to %1 on the Kobo."), dir),
         })
         return
     end
     local function launch()
         if wake and (self.pending_wake ~= wake or Device.screen_saver_mode or sleepBlocked()) then return end
         self.pending_wake = nil
-        self:run(url)
+        self:run(url, dir)
     end
     if url and url:find("^https?:") then
         NetworkMgr:runWhenOnline(launch)
@@ -153,13 +195,13 @@ function Kosurf:open(url, wake)
     end
 end
 
-function Kosurf:run(url)
+function Kosurf:run(url, dir)
     local opening = InfoMessage:new{ text = _("Opening KOSurf…") }
     UIManager:show(opening)
     UIManager:forceRePaint()
 
     local indexed = pcall(function()
-        require("kosurf_index")(self:dir(), "/mnt/onboard/kosurf")
+        require("kosurf_index")(dir, "/mnt/onboard/kosurf")
     end)
     if not indexed then logger.warn("KOSurf: keeping the last library index") end
 
@@ -179,8 +221,8 @@ function Kosurf:run(url)
     end
 
     self.wake_url = nil
-    self:readHandoff() -- Discard a stale sleep request after an interrupted run.
-    local command = Launcher.command(self:dir(), url, Device.screen:getRotationMode(), Device)
+    self:readHandoff(dir) -- Discard a stale sleep request after an interrupted run.
+    local command = Launcher.command(dir, url, Device.screen:getRotationMode(), Device)
     logger.info("KOSurf: opening", url and "page" or "library")
     local code = Launcher.exit_code(os.execute(command))
     local failed = Launcher.reacquire_input(Device.input, Device, released)
@@ -203,7 +245,7 @@ function Kosurf:run(url)
         return
     end
 
-    local note = self:readHandoff()
+    local note = self:readHandoff(dir)
     if note.url then
         self.settings.last_url = note.url
         self:save()
@@ -220,6 +262,7 @@ function Kosurf:run(url)
         -- Sleep as if the power button had been pressed in KOReader, and come
         -- back to the page on waking.
         self.wake_url = note.url or false
+        self.wake_dir = dir
         UIManager:suspend()
         return
     end
@@ -230,10 +273,15 @@ function Kosurf:run(url)
         })
         return
     end
-    if not note.reason and code ~= 0 then
+    if not note.reason and code == Launcher.SWITCH_FAILED then
+        UIManager:show(InfoMessage:new{
+            text = T(_("KOSurf couldn't switch to or from the artifact view and closed. Its log is in %1."),
+                     dir .. "/data/kosurf.log"),
+        })
+    elseif not note.reason and code ~= 0 then
         UIManager:show(InfoMessage:new{
             text = T(_("KOSurf closed unexpectedly (%1). Its log is in %2."),
-                     code, self:dir() .. "/data/kosurf.log"),
+                     code, dir .. "/data/kosurf.log"),
         })
     end
 
@@ -242,8 +290,8 @@ function Kosurf:run(url)
     end
 end
 
-function Kosurf:readHandoff()
-    local path = self:dir() .. "/data/handoff"
+function Kosurf:readHandoff(dir)
+    local path = dir .. "/data/handoff"
     local file = io.open(path, "r")
     if not file then return {} end
     local text = file:read("*a")
@@ -259,13 +307,15 @@ end
 function Kosurf:onResume()
     if self.wake_url == nil then return end
     local url = self.wake_url or nil
+    local dir = self.wake_dir
     self.wake_url = nil
+    self.wake_dir = nil
     -- Let KOReader finish waking (and the screensaver close) first.
     local wake = {}
     self.pending_wake = wake
     UIManager:scheduleIn(1, function()
         if self.pending_wake ~= wake or Device.screen_saver_mode or sleepBlocked() then return end
-        self:open(url, wake)
+        self:open(url, wake, dir)
     end)
 end
 

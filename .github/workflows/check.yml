@@ -1,0 +1,31 @@
+# Checks that run without the WebKit engine image. The browser's own
+# --self-test needs the engine (Debian's armhf tree with the tuned WebKit,
+# run under emulation); it runs where that image is built.
+name: check
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: |
+          sudo apt-get -qq update
+          sudo apt-get -qq install -y luajit gcc-arm-linux-gnueabihf libc6-dev-armhf-cross
+      - name: KOReader plugin tests
+        working-directory: koreader/kosurf.koplugin
+        run: luajit spec/kosurf_launcher_spec.lua
+      - name: Shell scripts parse
+        run: |
+          sh -n wpe/kosurf.sh
+          for f in tools/*.sh; do bash -n "$f"; done
+      - name: WebKit guard and sleep helper build
+        run: |
+          for t in guard power; do
+            arm-linux-gnueabihf-gcc -O2 -Wall -Wextra -Werror -static -s \
+              wpe/kosurf-wpe-$t.c -o /tmp/kosurf-wpe-$t
+          done
