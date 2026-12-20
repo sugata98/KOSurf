@@ -29,13 +29,25 @@ function Kosurf:init()
     self.ui.menu:registerToMainMenu(self)
 end
 
+-- Each engine's folder holds kosurf.sh and either the Chromium browser
+-- (kosurf) or the WebKit engine image (engine.img).
+local function installed(dir)
+    return lfs.attributes(dir .. "/kosurf.sh", "mode") == "file"
+        and (lfs.attributes(dir .. "/kosurf", "mode") == "file"
+             or lfs.attributes(dir .. "/engine.img", "mode") == "file")
+end
+
+-- WebKit when it is installed, unless the Chromium build is chosen.
 function Kosurf:dir()
-    return self.settings.dir or Launcher.DEFAULT_DIR
+    if self.settings.dir then return self.settings.dir end
+    if self.settings.engine ~= "chromium" and installed(Launcher.WEBKIT_DIR) then
+        return Launcher.WEBKIT_DIR
+    end
+    return Launcher.DEFAULT_DIR
 end
 
 function Kosurf:isInstalled()
-    return lfs.attributes(self:dir() .. "/kosurf.sh", "mode") == "file"
-        and lfs.attributes(self:dir() .. "/kosurf", "mode") == "file"
+    return installed(self:dir())
 end
 
 local function host(url)
@@ -76,6 +88,18 @@ function Kosurf:addToMainMenu(menu_items)
                     self:askForAddress(menu)
                 end,
                 separator = true,
+            },
+            {
+                text = _("Use the WebKit engine"),
+                help_text = _("KOSurf comes in two builds: WebKit (lighter, and passes more sign-in checks) and Chromium."),
+                enabled_func = function()
+                    return installed(Launcher.WEBKIT_DIR) and installed(Launcher.DEFAULT_DIR)
+                end,
+                checked_func = function() return self:dir() == Launcher.WEBKIT_DIR end,
+                callback = function()
+                    self.settings.engine = self:dir() == Launcher.WEBKIT_DIR and "chromium" or "webkit"
+                    self:save()
+                end,
             },
             {
                 text = _("Turn off Wi-Fi when KOSurf closes"),

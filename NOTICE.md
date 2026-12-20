@@ -19,6 +19,19 @@ Files under `chromium/` in this repository are new code written for KOSurf
 that compiles into Chromium, or small patches to Chromium files. Changes to
 Chromium files remain subject to Chromium's licence for the original parts.
 
+## WPE WebKit
+
+The WebKit build of KOSurf (`wpe/`, installed as `.adds/kosurf-webkit`) runs on
+WPE WebKit (<https://wpewebkit.org/>), Copyright Apple Inc., Igalia S.L. and
+other contributors, under the GNU Lesser General Public License v2.1 and
+BSD-style licences. Its engine image also contains Debian packages (the C
+library, GLib, libsoup, ICU, fonts and others), each under its own licence.
+Every package ships the list of Debian packages and versions in
+`licenses/debian-packages.txt` and each package's copyright file in
+`licenses/`. The source of all of them is available from Debian's snapshot
+archive at the date in `wpe/snapshot`; `tools/build-webkit.sh` rebuilds
+KOSurf's own WebKit build from Debian's source.
+
 ## FBInk
 
 The E Ink refresh library links FBInk (<https://github.com/NiLuJe/FBInk>),

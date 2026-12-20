@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# Copyright (C) 2026 Sugata Roy
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Builds KOSurf's WebKit engine for the Kobo, in an empty staging folder:
+#
+#   package-kobo-wpe.sh WPE_OUT libkosurf-eink.so STAGE
+#
+# WPE_OUT is a folder made by make-wpe-root.sh. Run on Debian with
+# gcc-arm-linux-gnueabihf, e2fsprogs and gzip. STAGE gets the files to copy
+# to the root of the Kobo's storage:
+#   .adds/kosurf-webkit/   kosurf.sh, kosurf-wpe-guard, engine.img,
+#                          profile-empty.img.gz, licences
+#   .adds/koreader/plugins/kosurf.koplugin/
+set -euo pipefail
+src=$(cd "$(dirname "$0")/.." && pwd)
+wpe=$(realpath "${1:?folder from make-wpe-root.sh}")
+ink=$(realpath "${2:?libkosurf-eink.so}")
+stage=$(realpath -m "${3:?new staging folder}")
+mkdir "$stage"
+app="$stage/.adds/kosurf-webkit"
+plugin="$stage/.adds/koreader/plugins/kosurf.koplugin"
+mkdir -p "$app/licenses" "$plugin"
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+# The browser, linked against the image's own libraries.
+sys="$wpe/sysroot"
+inc="$sys/usr/include"
+lib="$wpe/root/usr/lib/arm-linux-gnueabihf"
+arm-linux-gnueabihf-gcc -O2 -Wall -Wextra -Wno-unused-parameter \
+  -Wno-deprecated-declarations -march=armv7-a -mfpu=neon -mfloat-abi=hard \
+  -I"$inc/wpe-webkit-2.0" -I"$inc/wpe-webkit-2.0/wpe-platform" -I"$inc/wpe-1.0" \
+  -I"$inc/wpe-fdo-1.0" -I"$inc/libsoup-3.0" -I"$inc/glib-2.0" -I"$inc/freetype2" \
+  -I"$sys/usr/lib/arm-linux-gnueabihf/glib-2.0/include" -isystem "$inc" \
+  "$src/wpe/kosurf-wpe.c" -o "$tmp/kosurf-wpe" -L"$lib" \
+  -l:libWPEWebKit-2.0.so.1 -l:libWPEBackend-fdo-1.0.so.1 -l:libwpe-1.0.so.1 \
+  -l:libwayland-server.so.0 -l:libgobject-2.0.so.0 -l:libglib-2.0.so.0 \
+  -l:libgio-2.0.so.0 -l:libfreetype.so.6 -ldl \
+  -Wl,-rpath-link="$lib" -Wl,--allow-shlib-undefined -s
+# The guard is static: it runs before the image's C library is in reach.
+arm-linux-gnueabihf-gcc -O2 -Wall -Wextra -Werror -static -s \
+  "$src/wpe/kosurf-wpe-guard.c" -o "$app/kosurf-wpe-guard"
+
+# The engine image: the Debian tree plus KOSurf's own files in /opt/kosurf.
+root="$tmp/root"
+cp -a "$wpe/root" "$root"
+opt="$root/opt/kosurf"
+mkdir -p "$opt/articles"
+install -m 755 "$tmp/kosurf-wpe" "$opt/kosurf-wpe"
+install -m 644 "$ink" "$opt/libkosurf-eink.so"
+install -m 644 "$src"/wpe/{start.html,self-test.html,bench.html} "$opt/"
+install -m 644 "$src"/preview/articles/{a,b}.html "$opt/articles/"
+: >"$root/etc/resolv.conf"
+: >"$root/mnt/onboard/.kobo/version"
+mkdir -p "$root/home/kosurf"
+size=$(( $(du -sm "$root" | cut -f1) * 110 / 100 + 16 ))
+mke2fs -q -t ext4 -m 0 -L kosurf-engine -d "$root" \
+  -O ^has_journal,^metadata_csum,^metadata_csum_seed,^orphan_file,^64bit \
+  "$app/engine.img" "${size}M"
+
+sh "$src/tools/make-profile-image.sh" "$tmp/profile-empty.img" 256M
+gzip -9c "$tmp/profile-empty.img" >"$app/profile-empty.img.gz"
+install -m 755 "$src/wpe/kosurf.sh" "$app/kosurf.sh"
+cp "$src"/{LICENSE,NOTICE.md} "$app/"
+cp "$wpe/packages" "$app/licenses/debian-packages.txt"
+cp "$wpe"/licenses/*.txt "$app/licenses/"
+cp "$src"/koreader/kosurf.koplugin/*.lua "$plugin/"
+echo "engine.img: ${size} MB; staged in $stage"

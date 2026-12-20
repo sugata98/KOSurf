@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<!-- Copyright (C) 2026 Sugata Roy. SPDX-License-Identifier: GPL-3.0-or-later
+     KOSurf engine benchmark: kosurf-wpe --bench prints the title it ends with. -->
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>bench</title></head><body>
+<canvas id="c" width="600" height="600"></canvas><div id="box"></div>
+<script>
+function time(f) { const t = performance.now(); f(); return Math.round(performance.now() - t); }
+const r = {};
+// Script: integer hashing, the kind of work bot checks do.
+r.hash = time(() => { let h = 2166136261 >>> 0;
+  for (let i = 0; i < 3e6; i++) { h ^= i & 255; h = Math.imul(h, 16777619) >>> 0; } window.h = h; });
+// Script: objects, strings and JSON.
+r.json = time(() => { const a = [];
+  for (let i = 0; i < 20000; i++) a.push({id: i, name: 'item ' + i, tags: ['a', 'b', String(i % 7)]});
+  for (let k = 0; k < 5; k++) JSON.parse(JSON.stringify(a)); });
+// Script: regular expressions.
+r.regex = time(() => { const s = 'name@example.com, other@test.org; '.repeat(4000); let n = 0;
+  for (let k = 0; k < 10; k++) n += (s.match(/[\w.]+@[\w.]+\.\w+/g) || []).length; window.n = n; });
+// Layout: build and measure a long document.
+r.layout = time(() => { const box = document.getElementById('box'); let html = '';
+  for (let i = 0; i < 3000; i++) html += '<p style="margin:4px">Paragraph <b>' + i + '</b> with some <i>styled</i> words that wrap across the line.</p>';
+  box.innerHTML = html; window.ht = box.offsetHeight; box.innerHTML = ''; });
+// Drawing: Skia on the CPU.
+r.canvas = time(() => { const g = document.getElementById('c').getContext('2d');
+  for (let i = 0; i < 3000; i++) { g.fillStyle = 'hsl(' + (i % 360) + ',60%,50%)';
+    g.beginPath(); g.arc((i * 37) % 600, (i * 53) % 600, 20 + i % 30, 0, 6.283); g.fill(); }
+  g.getImageData(0, 0, 1, 1); });
+r.total = r.hash + r.json + r.regex + r.layout + r.canvas;
+document.title = 'result: ' + JSON.stringify(r);
+</script></body></html>
