@@ -1,10 +1,12 @@
 // KOSurf on WPE WebKit: the browser for the Kobo Libra Colour, drawn
 // straight to the E Ink framebuffer.
 //
-// Screen, in the reader's orientation (KOSURF_ROTATION, degrees clockwise):
-//   toolbar   Close | Back | Reload | address | Keys
+// Screen, in the reader's orientation (KOSURF_ROTATION, degrees clockwise,
+// then the reader's choice in the menu and the Kobo's tilt sensor):
+//   toolbar   KOSurf's own page, ui/toolbar.html (the same toolbar and menu
+//             as the Chromium build), in a second web view at scale 1
 //   page      WPE WebKit at device scale 2
-//   keyboard  shown on demand, or when a text field takes focus
+//   keyboard  shown when a text field on the page takes focus
 //
 // Runs inside the engine image, started by kosurf-wpe-guard as the browser's
 // own user. Touches on the page go to WebKit as touch events; the keyboard
@@ -13,6 +15,7 @@
 //   kosurf-wpe [address]      browse (default: the start page)
 //   kosurf-wpe --self-test    off-screen test with synthetic taps
 //   kosurf-wpe --bench        off-screen engine benchmark (bench.html)
+//   kosurf-wpe --ui-test      off-screen toolbar and menu pictures
 //
 // Environment:
 //   KOSURF_ROTATION   0, 90, 180 or 270
@@ -142,7 +145,10 @@ static void present(int x, int y, int w, int h) {
       }
       px = y; py = PH - (x + w); pw = h; ph = w;
       break;
-    default:  // the canvas is the framebuffer
+    default:  // the canvas is the framebuffer, unless its rows are padded
+      if ((uint8_t *)canvas != fb)
+        for (int ly = y; ly < y + h; ly++)
+          memcpy(fb + (size_t)ly * fb_stride + (size_t)x * 4, px_at(x, ly), (size_t)w * 4);
       px = x; py = y; pw = w; ph = h;
   }
   if (ek.damage) ek.damage(px, py, pw, ph, now_ms());
@@ -286,53 +292,28 @@ static char *read_switch(void) {
   return g_steal_pointer(&target);
 }
 
-// Toolbar, laid out across the logical width: the address takes the rest.
-enum { B_CLOSE, B_BACK, B_RELOAD, B_URL, B_KEYS, B_COUNT };
-static struct { int x, w; const char *label; } bar[B_COUNT] = {
-    {0, 150, "Close"}, {0, 130, "Back"}, {0, 160, "Reload"},
-    {0, 0, ""},        {0, 130, "Keys"},
-};
-static int url_editing;
-static char url_buf[2048];
-
-static void layout_bar(void) {
-  bar[B_URL].w = LW - bar[B_CLOSE].w - bar[B_BACK].w - bar[B_RELOAD].w - bar[B_KEYS].w;
-  for (int i = 1; i < B_COUNT; i++) bar[i].x = bar[i - 1].x + bar[i - 1].w;
-}
-
-static void draw_bar(void) {
-  fill(0, 0, LW, BAR, 255);
-  fill(0, BAR - 4, LW, 4, 0);
-  for (int i = 0; i < B_COUNT; i++) {
-    if (i == B_URL) continue;
-    int on = i == B_KEYS && kb_visible;
-    if (on) fill(bar[i].x + 8, 14, bar[i].w - 16, BAR - 32, 0);
-    text_centered(bold, 32, bar[i].x, 0, bar[i].w, BAR - 4, bar[i].label,
-                  on ? 255 : 0, on ? 0 : 255);
-  }
-  int x = bar[B_URL].x + 6, w = bar[B_URL].w - 12;
-  int bg = url_editing ? 255 : 238;
-  fill(x, 14, w, BAR - 32, bg);
-  frame_rect(x, 14, w, BAR - 32, url_editing ? 4 : 2, url_editing ? 0 : 150);
-  char shown[2100];
-  const char *uri = view ? webkit_web_view_get_uri(view) : NULL;
-  if (url_editing)
-    snprintf(shown, sizeof shown, "%s|", url_buf);
-  else if (page_stopped)
-    snprintf(shown, sizeof shown, "Page stopped. Tap Reload.");
-  else if (uri && !strncmp(uri, start_page, strlen(start_page)))
-    snprintf(shown, sizeof shown, "%s", loading ? "Loading" : "");
-  else
-    snprintf(shown, sizeof shown, "%s%s", loading ? "Loading  " : "", uri ? uri : "");
-  // Show the end of long text while typing, the start otherwise.
-  const char *s = shown;
-  while (url_editing && *s && text_width(face, 30, s) > w - 36) s++;
-  text(face, 30, x + 18, 14 + (BAR - 32) / 2, s, 0, bg, x + w - 14);
-  present(0, 0, LW, BAR);
-}
+// ---------------------------------------------------------------- layout
+//
+// The toolbar and its menu are KOSurf's own page in a second web view along
+// the top, BAR rows high; while the menu is open it covers the whole screen.
+// The page sits under it, or fills the screen in full screen. Each view
+// draws into its own buffer, and the canvas is put together from both (the
+// orientation picker lets the page show through around it).
+static WebKitWebView *ui_view;
+static struct wpe_view_backend_exportable_fdo *ui_exp;
+static struct wpe_view_backend *ui_vb;
+static int page_top = BAR;          // canvas row of the page's first row
+static int ui_h = BAR;              // canvas rows the toolbar covers
+static int menu_open, picker_open, fullscreen;
+static uint32_t *pagebuf, *uibuf;   // LW x LH each
+// While only the orientation picker shows, the toolbar is taken from the
+// bar and the picker's box, and the page from everywhere else: WebKit does
+// not always clear the parts of a see-through page that it stops drawing.
+static int pick_x0, pick_y0, pick_x1, pick_y1;
+static void ui_update(void);
 
 // Keyboard
-enum { K_CHAR, K_SHIFT, K_DEL, K_LAYER, K_ENTER };
+enum { K_CHAR, K_SHIFT, K_DEL, K_LAYER, K_ENTER, K_HIDE };
 typedef struct {
   int x, y, w, h, action;
   char label[8];
@@ -351,60 +332,77 @@ static void add_key(int *x, int y, int units10, int action, const char *label) {
   *x += k->w;
 }
 
+// The same keys as the Chromium build's keyboard (ui/keyboard.js): #+=
+// turns the letters (and 9, 0) into punctuation in place.
+static const char kb_letters[] = "qwertyuiopasdfghjklzxcvbnm90";
+static const char kb_marks[] = ":/?#&=%_+@!$*()[];-',.<>|^\"~";
+
 static void add_chars(int *x, int y, const char *chars) {
   for (; *chars; chars++) {
-    char l[2] = {*chars, 0};
+    const char *at = layer ? strchr(kb_letters, *chars) : NULL;
+    char l[2] = {at ? kb_marks[at - kb_letters] : *chars, 0};
     add_key(x, y, 10, K_CHAR, l);
   }
 }
 
+// Ten keys across; rows as in the Chromium build, bottom row:
+//   #+=  Hide  ,  Space  .  @  Enter
 static void layout_keys(void) {
   nkeys = 0;
   int y = LH - KB_H + 15, x;
   x = 0; add_chars(&x, y, "1234567890");
-  y += KEY_ROW_H; x = 0; add_chars(&x, y, layer ? "!#$%&*+=/?" : "qwertyuiop");
-  y += KEY_ROW_H; x = LW / 20; add_chars(&x, y, layer ? "()[]{}<>:" : "asdfghjkl");
+  y += KEY_ROW_H; x = 0; add_chars(&x, y, "qwertyuiop");
+  y += KEY_ROW_H; x = LW / 20; add_chars(&x, y, "asdfghjkl");
   y += KEY_ROW_H; x = 0;
-  if (layer) add_key(&x, y, 15, K_CHAR, "'");
-  else add_key(&x, y, 15, K_SHIFT, "Shift");
-  add_chars(&x, y, layer ? ";,\"_~|\\" : "zxcvbnm");
-  add_key(&x, y, 15, K_DEL, "Del");
+  add_key(&x, y, 15, K_SHIFT, "Shift");
+  add_chars(&x, y, "zxcvbnm");
+  add_key(&x, y, 15, K_DEL, "Delete");
   y += KEY_ROW_H; x = 0;
-  add_key(&x, y, 15, K_LAYER, layer ? "abc" : "?123");
-  add_key(&x, y, 10, K_CHAR, "@");
-  add_key(&x, y, 45, K_CHAR, " ");
+  add_key(&x, y, 15, K_LAYER, layer ? "ABC" : "#+=");
+  add_key(&x, y, 10, K_HIDE, "Hide");
+  add_key(&x, y, 10, K_CHAR, ",");
+  add_key(&x, y, 30, K_CHAR, " ");
   add_key(&x, y, 10, K_CHAR, ".");
-  add_key(&x, y, 20, K_ENTER, url_editing ? "Go" : "Enter");
+  add_key(&x, y, 10, K_CHAR, "@");
+  add_key(&x, y, 15, K_ENTER, "Enter");
 }
 
+// Outlined keys on paper; Enter is ink, and a key shows a touch by inverting.
 static void draw_key(int i, int down) {
   Key *k = &keys[i];
-  int lit = down || (k->action == K_SHIFT && shift);
-  fill(k->x + 5, k->y + 5, k->w - 10, k->h - 10, lit ? 0 : 255);
-  frame_rect(k->x + 5, k->y + 5, k->w - 10, k->h - 10, 2, 90);
+  int ink = k->action == K_ENTER;
+  int lit = (down != ink) || (k->action == K_SHIFT && shift) ||
+            (k->action == K_LAYER && layer);
+  int muted = k->action == K_SHIFT && layer;
+  fill(k->x + 4, k->y + 4, k->w - 8, k->h - 8, lit ? 0 : 255);
+  frame_rect(k->x + 4, k->y + 4, k->w - 8, k->h - 8, 2, 0);
   char l[8];
   snprintf(l, sizeof l, "%s", k->label);
   if (k->action == K_CHAR && shift && l[0] >= 'a' && l[0] <= 'z') l[0] -= 32;
-  if (!strcmp(l, " ")) snprintf(l, sizeof l, "space");
-  text_centered(k->action == K_CHAR && strcmp(l, "space") ? face : bold,
-                strlen(l) > 1 ? 30 : 44, k->x, k->y, k->w, k->h, l,
-                lit ? 255 : 0, lit ? 0 : 255);
+  int is_space = !strcmp(l, " ");
+  if (is_space) snprintf(l, sizeof l, "Space");
+  int label = k->action != K_CHAR || is_space;
+  text_centered(label && k->action == K_LAYER ? bold : face, label ? 30 : 40,
+                k->x, k->y, k->w, k->h, l,
+                lit ? 255 : muted ? 170 : 0, lit ? 0 : 255);
   present(k->x, k->y, k->w, k->h);
 }
 
 static void draw_keyboard(void) {
   layout_keys();
-  fill(0, LH - KB_H, LW, KB_H, 215);
-  fill(0, LH - KB_H, LW, 3, 0);
+  fill(0, LH - KB_H, LW, KB_H, 255);
+  fill(0, LH - KB_H, LW, 2, 0);
   for (int i = 0; i < nkeys; i++) draw_key(i, 0);
   present(0, LH - KB_H, LW, KB_H);
 }
 
+static void relayout(void);
+static void compose(int y0, int y1);
+
 static void show_keyboard(int on) {
   if (on == kb_visible) return;
   kb_visible = on;
-  view_h = LH - BAR - (on ? KB_H : 0);
-  wpe_view_backend_dispatch_set_size(vb, LW / SCALE, view_h / SCALE);
+  relayout();
   if (on) {
     draw_keyboard();
     webkit_web_view_evaluate_javascript(view,
@@ -412,12 +410,10 @@ static void show_keyboard(int on) {
         "document.activeElement.scrollIntoView({block:'center'})",
         -1, "kosurf", NULL, NULL, NULL, NULL);
   } else {
-    // A busy page may not redraw for a while: blank the keys now so they
-    // don't stay on screen. The page's next frame fills this area in.
-    fill(0, LH - KB_H, LW, KB_H, 255);
-    present(0, LH - KB_H, LW, KB_H);
+    // A busy page may not redraw for a while: take the keys away now so
+    // they don't stay on screen. The page's next frame fills this area in.
+    compose(LH - KB_H, LH);
   }
-  draw_bar();
 }
 
 static void send_key(uint32_t sym) {
@@ -442,42 +438,42 @@ static void go_to(const char *in) {
     webkit_web_view_load_uri(view, uri);
 }
 
+static void go_back(void) {
+  WebKitBackForwardList *history = webkit_web_view_get_back_forward_list(view);
+  WebKitBackForwardListItem *back = webkit_back_forward_list_get_back_item(history);
+  if (back) {
+    if (!switch_browser(webkit_back_forward_list_item_get_uri(back)))
+      webkit_web_view_go_back(view);
+  } else if (artifact_requested) {
+    switch_browser(artifact_return ? artifact_return : start_page);
+  }
+}
+
+static void go_forward(void) {
+  WebKitBackForwardList *history = webkit_web_view_get_back_forward_list(view);
+  WebKitBackForwardListItem *next = webkit_back_forward_list_get_forward_item(history);
+  if (next && !switch_browser(webkit_back_forward_list_item_get_uri(next)))
+    webkit_web_view_go_forward(view);
+}
+
 static void press_key(int i) {
   Key *k = &keys[i];
   switch (k->action) {
-    case K_SHIFT: shift = !shift; draw_keyboard(); return;
+    case K_SHIFT: if (!layer) { shift = !shift; draw_keyboard(); } return;
     case K_LAYER: layer = !layer; shift = 0; draw_keyboard(); return;
-    case K_DEL:
-      if (url_editing) {
-        size_t n = strlen(url_buf);
-        if (n) url_buf[n - 1] = 0;
-        draw_bar();
-      } else send_key(0xff08);  // BackSpace
-      return;
-    case K_ENTER:
-      if (url_editing) {
-        url_editing = 0;
-        show_keyboard(0);
-        go_to(url_buf);
-        draw_bar();
-      } else send_key(0xff0d);  // Return
-      return;
+    case K_DEL: send_key(0xff08); return;   // BackSpace
+    case K_ENTER: send_key(0xff0d); return; // Return
+    case K_HIDE: show_keyboard(0); return;
   }
   char c = k->label[0];
   if (shift && c >= 'a' && c <= 'z') c -= 32;
   if (shift) { shift = 0; draw_keyboard(); }
-  if (url_editing) {
-    size_t n = strlen(url_buf);
-    if (n + 1 < sizeof url_buf) { url_buf[n] = c; url_buf[n + 1] = 0; }
-    draw_bar();
-  } else {
-    send_key((unsigned char)c);  // printable ASCII keysyms equal their codes
-  }
+  send_key((unsigned char)c);  // printable ASCII keysyms equal their codes
 }
 
 // ---------------------------------------------------------------- frames
 
-enum { T_NONE, T_BAR, T_KEY, T_VIEW };
+enum { T_NONE, T_UI, T_KEY, T_VIEW };
 static int target = T_NONE, target_idx = -1;
 
 // E Ink cannot show more than a few frames a second, so WebKit is asked for
@@ -514,31 +510,62 @@ static void diff_span(const uint8_t *a, const uint8_t *b, int bytes, int *lo, in
   *lo = l / 4; *hi = (h + 16) / 4 - 1;
 }
 
-static void on_shm(void *data, struct wpe_fdo_shm_exported_buffer *buffer) {
-  (void)data;
-  struct wl_shm_buffer *b = wpe_fdo_shm_exported_buffer_get_shm_buffer(buffer);
-  int w = wl_shm_buffer_get_width(b), h = wl_shm_buffer_get_height(b);
-  int st = wl_shm_buffer_get_stride(b);
-  int rows = h < view_h ? h : view_h, cols = (w < LW ? w : LW) * 4;
-  // Changed rows are grouped into bands (gaps under 24 rows join a band), and
-  // each band is presented only over the columns that changed, so a spinner
-  // or a small animation refreshes its own patch instead of the whole page.
+static int covers_keyboard(int y) {
+  return kb_visible && !menu_open && y >= LH - KB_H;
+}
+
+// Puts canvas rows [y0, y1) together from the page and toolbar buffers and
+// presents what changed. Changed rows are grouped into bands (gaps under 24
+// rows join a band), and each band is presented only over the columns that
+// changed, so a spinner or a small animation refreshes its own patch instead
+// of the whole page. The toolbar's pixels are premultiplied: where it is
+// clear (around the orientation picker) the page shows through.
+static void compose(int y0, int y1) {
+  static uint32_t *row;
+  static int row_w;
+  if (!canvas || !pagebuf) return;
+  if (row_w != LW) { free(row); row = malloc((size_t)LW * 4); row_w = LW; }
+  if (y0 < 0) y0 = 0;
+  if (y1 > LH) y1 = LH;
   int by0 = -1, by1 = -1, bx0 = LW, bx1 = -1;
-  wl_shm_buffer_begin_access(b);
-  const uint8_t *p = wl_shm_buffer_get_data(b);
-  for (int y = 0; y <= rows; y++) {
+  for (int y = y0; y <= y1; y++) {
     int changed = 0, lo = 0, hi = 0;
-    if (y < rows) {
-      uint8_t *dst = (uint8_t *)px_at(0, BAR + y);
-      const uint8_t *src = p + (size_t)y * st;
-      if (memcmp(dst, src, cols)) {
-        diff_span(dst, src, cols, &lo, &hi);
-        memcpy(dst + lo * 4, src + lo * 4, (hi - lo + 1) * 4);
+    if (y < y1 && !covers_keyboard(y)) {
+      int py = y - page_top;
+      const uint32_t *page = py >= 0 && py < view_h ? pagebuf + (size_t)py * LW : NULL;
+      int ux0 = 0, ux1 = LW;
+      if (picker_open && y >= BAR) {
+        ux0 = y >= pick_y0 && y < pick_y1 ? pick_x0 : 0;
+        ux1 = y >= pick_y0 && y < pick_y1 ? pick_x1 : 0;
+      }
+      if (y < ui_h) {
+        const uint32_t *ui = uibuf + (size_t)y * LW;
+        for (int x = 0; x < LW; x++) {
+          if (x < ux0 || x >= ux1) { row[x] = page ? page[x] : 0xffffffffu; continue; }
+          uint32_t u = ui[x], a = u >> 24, b = page ? page[x] : 0xffffffffu;
+          if (a == 255) { row[x] = u; continue; }
+          if (a == 0) { row[x] = b; continue; }
+          uint32_t o = 0xff000000u;
+          for (int sh = 0; sh < 24; sh += 8) {
+            uint32_t v = ((u >> sh) & 255) + ((b >> sh) & 255) * (255 - a) / 255;
+            o |= (v > 255 ? 255 : v) << sh;
+          }
+          row[x] = o;
+        }
+      } else if (page) {
+        memcpy(row, page, (size_t)LW * 4);
+      } else {
+        memset(row, 0xff, (size_t)LW * 4);
+      }
+      uint8_t *dst = (uint8_t *)px_at(0, y);
+      if (memcmp(dst, row, (size_t)LW * 4)) {
+        diff_span(dst, (const uint8_t *)row, LW * 4, &lo, &hi);
+        memcpy(dst + lo * 4, (const uint8_t *)row + lo * 4, (size_t)(hi - lo + 1) * 4);
         changed = 1;
       }
     }
-    if (by0 >= 0 && (y == rows || y - by1 > 24)) {
-      present(bx0, BAR + by0, bx1 - bx0 + 1, by1 - by0 + 1);
+    if (by0 >= 0 && (y == y1 || y - by1 > 24)) {
+      present(bx0, by0, bx1 - bx0 + 1, by1 - by0 + 1);
       by0 = -1; bx0 = LW; bx1 = -1;
     }
     if (changed) {
@@ -548,7 +575,36 @@ static void on_shm(void *data, struct wpe_fdo_shm_exported_buffer *buffer) {
       if (hi > bx1) bx1 = hi;
     }
   }
+}
+
+// Copies a view's frame into its buffer; returns the changed rows.
+static int take_frame(struct wpe_fdo_shm_exported_buffer *buffer, uint32_t *dst_buf,
+                      int max_rows, int *lo, int *hi) {
+  struct wl_shm_buffer *b = wpe_fdo_shm_exported_buffer_get_shm_buffer(buffer);
+  int w = wl_shm_buffer_get_width(b), h = wl_shm_buffer_get_height(b);
+  int st = wl_shm_buffer_get_stride(b);
+  int rows = h < max_rows ? h : max_rows, cols = (w < LW ? w : LW) * 4;
+  *lo = -1; *hi = -1;
+  wl_shm_buffer_begin_access(b);
+  const uint8_t *p = wl_shm_buffer_get_data(b);
+  for (int y = 0; y < rows; y++) {
+    uint8_t *dst = (uint8_t *)(dst_buf + (size_t)y * LW);
+    const uint8_t *src = p + (size_t)y * st;
+    if (memcmp(dst, src, cols)) {
+      memcpy(dst, src, cols);
+      if (*lo < 0) *lo = y;
+      *hi = y;
+    }
+  }
   wl_shm_buffer_end_access(b);
+  return *lo >= 0;
+}
+
+static void on_shm(void *data, struct wpe_fdo_shm_exported_buffer *buffer) {
+  (void)data;
+  int lo, hi;
+  if (take_frame(buffer, pagebuf, view_h, &lo, &hi))
+    compose(page_top + lo, page_top + hi + 1);
   wpe_view_backend_exportable_fdo_dispatch_release_shm_exported_buffer(exportable, buffer);
   if (!frames++) printf("%lld first frame\n", now_ms());
   if (!frame_timer)
@@ -557,13 +613,34 @@ static void on_shm(void *data, struct wpe_fdo_shm_exported_buffer *buffer) {
                                 frame_done, NULL);
 }
 
+static gboolean ui_frame_done(gpointer d) {
+  (void)d;
+  wpe_view_backend_exportable_fdo_dispatch_frame_complete(ui_exp);
+  return G_SOURCE_REMOVE;
+}
+
+static void on_ui_shm(void *data, struct wpe_fdo_shm_exported_buffer *buffer) {
+  (void)data;
+  int lo, hi;
+  static int ui_frames;
+  if (!ui_frames++) printf("%lld toolbar first frame\n", now_ms());
+  if (ui_h && take_frame(buffer, uibuf, ui_h, &lo, &hi)) compose(lo, hi + 1);
+  wpe_view_backend_exportable_fdo_dispatch_release_shm_exported_buffer(ui_exp, buffer);
+  g_timeout_add(FRAME_TOUCH_MS, ui_frame_done, NULL);
+}
+
+static const struct wpe_view_backend_exportable_fdo_client ui_client = {
+    .export_shm_buffer = on_ui_shm,
+};
+
 static const struct wpe_view_backend_exportable_fdo_client client = {
     .export_shm_buffer = on_shm,
 };
 
 // ---------------------------------------------------------------- touch
 
-static void send_touch(enum wpe_input_touch_event_type t, int x, int y) {
+static void send_touch_to(struct wpe_view_backend *b, enum wpe_input_touch_event_type t,
+                          int x, int y) {
   static struct wpe_input_touch_event_raw pt;
   pt.type = t;
   pt.time = (uint32_t)now_ms();
@@ -571,7 +648,11 @@ static void send_touch(enum wpe_input_touch_event_type t, int x, int y) {
   pt.x = x;
   pt.y = y;
   struct wpe_input_touch_event ev = {&pt, 1, t, 0, pt.time, 0};
-  wpe_view_backend_dispatch_touch_event(vb, &ev);
+  wpe_view_backend_dispatch_touch_event(b, &ev);
+}
+
+static void send_touch(enum wpe_input_touch_event_type t, int x, int y) {
+  send_touch_to(vb, t, x, y);
 }
 
 // Ignore a focus result if the reader has already scrolled, navigated or
@@ -609,12 +690,6 @@ static gboolean check_focus(gpointer d) {
   return G_SOURCE_REMOVE;
 }
 
-static int bar_hit(int x) {
-  for (int i = 0; i < B_COUNT; i++)
-    if (x >= bar[i].x && x < bar[i].x + bar[i].w) return i;
-  return -1;
-}
-
 static int key_hit(int x, int y) {
   for (int i = 0; i < nkeys; i++)
     if (x >= keys[i].x && x < keys[i].x + keys[i].w && y >= keys[i].y &&
@@ -628,75 +703,54 @@ static void touch_down(int x, int y) {
   tap_x = x; tap_y = y; dragged = 0;
   input_feedback();
   if (ek.interaction) ek.interaction(1, now_ms());
-  if (y < BAR) {
-    target = T_BAR;
-    target_idx = bar_hit(x);
+  if (menu_open || y < ui_h) {
+    target = T_UI;
+    send_touch_to(ui_vb, wpe_input_touch_event_type_down, x, y);
   } else if (kb_visible && y >= LH - KB_H) {
     target = T_KEY;
     target_idx = key_hit(x, y);
     if (target_idx >= 0) draw_key(target_idx, 1);
   } else {
     target = T_VIEW;
-    if (url_editing) { url_editing = 0; draw_bar(); draw_keyboard(); }
-    send_touch(wpe_input_touch_event_type_down, x, y - BAR);
+    send_touch(wpe_input_touch_event_type_down, x, y - page_top);
   }
 }
 
 static int clamp_view_y(int y) {
-  if (y < BAR) return 0;
-  if (y >= BAR + view_h) return view_h - 1;
-  return y - BAR;
+  if (y < page_top) return 0;
+  if (y >= page_top + view_h) return view_h - 1;
+  return y - page_top;
+}
+
+static int clamp_ui_y(int y) {
+  return y < 0 ? 0 : y >= ui_h ? ui_h - 1 : y;
 }
 
 static void touch_move(int x, int y) {
   if (abs(x - tap_x) > 24 || abs(y - tap_y) > 24) dragged = 1;
   if (target == T_VIEW) send_touch(wpe_input_touch_event_type_motion, x, clamp_view_y(y));
+  else if (target == T_UI)
+    send_touch_to(ui_vb, wpe_input_touch_event_type_motion, x, clamp_ui_y(y));
 }
 
-static void bar_action(int i) {
-  switch (i) {
-    case B_CLOSE: g_main_loop_quit(loop); break;
-    case B_BACK: {
-      WebKitBackForwardList *history = webkit_web_view_get_back_forward_list(view);
-      WebKitBackForwardListItem *back = webkit_back_forward_list_get_back_item(history);
-      if (back) {
-        if (!switch_browser(webkit_back_forward_list_item_get_uri(back)))
-          webkit_web_view_go_back(view);
-      } else if (artifact_requested) {
-        switch_browser(artifact_return ? artifact_return : start_page);
-      }
-      break;
-    }
-    case B_RELOAD:
-      g_clear_pointer(&retry_uri, g_free);
-      webkit_web_view_reload(view);
-      break;
-    case B_URL:
-      url_editing = 1;
-      url_buf[0] = 0;
-      if (!kb_visible) show_keyboard(1); else draw_keyboard();
-      draw_bar();
-      break;
-    case B_KEYS:
-      if (kb_visible && url_editing) url_editing = 0;
-      show_keyboard(!kb_visible);
-      break;
-  }
-}
+static void set_fullscreen(int on);
 
 static void touch_up(int x, int y) {
   input_feedback();
   if (ek.interaction) ek.interaction(0, now_ms());
   if (target == T_VIEW) {
     send_touch(wpe_input_touch_event_type_up, x, clamp_view_y(y));
-    if (!dragged && !kb_visible && abs(x - tap_x) <= 24 && abs(y - tap_y) <= 24)
+    int tap = !dragged && abs(x - tap_x) <= 24 && abs(y - tap_y) <= 24;
+    // In full screen, a tap along the top brings the toolbar back.
+    if (tap && fullscreen && tap_y < LH * 15 / 100) set_fullscreen(0);
+    else if (tap && !kb_visible)
       focus_timer = g_timeout_add(180, check_focus, GUINT_TO_POINTER(focus_generation));
+  } else if (target == T_UI) {
+    send_touch_to(ui_vb, wpe_input_touch_event_type_up, x, clamp_ui_y(y));
   } else if (target == T_KEY && target_idx >= 0) {
     int i = target_idx;
     draw_key(i, 0);
     if (key_hit(x, y) == i) press_key(i);
-  } else if (target == T_BAR && target_idx >= 0 && bar_hit(x) == target_idx) {
-    bar_action(target_idx);
   }
   target = T_NONE;
 }
@@ -749,17 +803,25 @@ static gboolean on_touch(gint fd, GIOCondition c, gpointer d) {
 // Page-turn buttons scroll by a screen; the power button closes KOSurf so
 // KOReader can put the Kobo to sleep (it is not grabbed: the launcher also
 // listens, in case the browser stops responding).
+static void sensor_reported(int raw);
+
 static gboolean on_keys(gint fd, GIOCondition c, gpointer d) {
   (void)c; (void)d;
   struct input_event ev[16];
   ssize_t n = read(fd, ev, sizeof ev);
   for (int i = 0; i < (int)(n / (ssize_t)sizeof ev[0]); i++) {
+    if (fd == keys_fd && ev[i].type == EV_MSC && ev[i].code == MSC_RAW) {
+      sensor_reported(ev[i].value);
+      continue;
+    }
     if (ev[i].type != EV_KEY || ev[i].value != 1) continue;
     int code = ev[i].code;
     input_feedback();
     if (code == KEY_POWER) {
       quit_reason = "sleep";
       g_main_loop_quit(loop);
+    } else if (menu_open) {
+      continue;
     } else if (code == KEY_PAGEDOWN || code == 194 || code == KEY_F24) send_key(0xff56);
     else if (code == KEY_PAGEUP || code == 193 || code == KEY_F23) send_key(0xff55);
   }
@@ -824,11 +886,24 @@ static gboolean tick(gpointer d) {
   return G_SOURCE_CONTINUE;
 }
 
+// The canvas and both views' buffers, sized for the current rotation.
+static void alloc_canvas(void) {
+  int land = rotation == 90 || rotation == 270;
+  LW = land ? PH : PW;
+  LH = land ? PW : PH;
+  if (canvas && canvas != (uint32_t *)fb) free(canvas);
+  canvas = rotation || fb_stride != PW * 4 ? calloc((size_t)LW * LH, 4) : (uint32_t *)fb;
+  free(pagebuf);
+  free(uibuf);
+  pagebuf = malloc((size_t)LW * LH * 4);
+  memset(pagebuf, 0xff, (size_t)LW * LH * 4);
+  uibuf = calloc((size_t)LW * LH, 4);  // clear until the toolbar draws
+}
+
 static void open_screen(void) {
-  if (rotation == 90 || rotation == 270) { LW = PH; LH = PW; }
   if (selftest) {
     fb = calloc(1, (size_t)fb_stride * PH);
-    canvas = rotation ? calloc((size_t)LW * LH, 4) : (uint32_t *)fb;
+    alloc_canvas();
     return;
   }
   fb_fd = open("/dev/fb0", O_RDWR | O_CLOEXEC);
@@ -848,9 +923,7 @@ static void open_screen(void) {
   uint8_t *map = mmap(NULL, fix.smem_len, PROT_READ | PROT_WRITE, MAP_SHARED, fb_fd, 0);
   if (map == MAP_FAILED) { perror("mmap"); exit(5); }
   fb = map + (size_t)var.yoffset * fb_stride + (size_t)var.xoffset * 4;
-  if (rotation) canvas = calloc((size_t)LW * LH, 4);
-  else if (fb_stride == PW * 4) canvas = (uint32_t *)fb;
-  else { fprintf(stderr, "unexpected framebuffer stride %d\n", fb_stride); exit(5); }
+  alloc_canvas();
 
   void *lib = dlopen(ENGINE_DIR "/libkosurf-eink.so", RTLD_NOW);
   if (lib) {
@@ -954,6 +1027,289 @@ static gboolean check_artifact_error(gpointer data) {
   return G_SOURCE_CONTINUE;
 }
 
+// ---------------------------------------------------------------- toolbar
+//
+// ui/toolbar.html asks for actions by setting its title to
+// "kosurf:<n>:<command>[:<argument>]" (ui/bridge.js); <n> changes on every
+// request and the argument is URI-encoded. The browser sends its state back
+// in the page's URL fragment, which the page reads on "hashchange". The same
+// protocol as the Chromium build (chromium/shell/toolbar.h).
+
+static char *ui_state;        // the fragment last sent
+static int ui_ready;
+static char *article_script;  // ui/article.js
+static int article_on;
+static const char *orientation_mode = "auto";
+static int sensed = -1;       // rotation the tilt sensor last reported
+static int pending_sensed = -1;
+static guint settle_timer;
+
+static void save_setting(const char *name, const char *value) {
+  g_autofree char *path = g_build_filename(home, name, NULL);
+  g_file_set_contents(path, value, -1, NULL);
+}
+
+static char *read_setting(const char *name) {
+  g_autofree char *path = g_build_filename(home, name, NULL);
+  char *value = NULL;
+  if (!g_file_get_contents(path, &value, NULL, NULL)) return NULL;
+  return g_strstrip(value);
+}
+
+// Article mode applies to web pages and the demo articles, not to KOSurf's
+// own pages or the artifact viewer (its content is another site's frame).
+static int article_applies(const char *uri) {
+  return uri && !artifact_mode &&
+      (g_str_has_prefix(uri, "https://") || g_str_has_prefix(uri, "http://") ||
+       g_str_has_prefix(uri, "file://" ENGINE_DIR "/articles/"));
+}
+
+static void apply_article(int on) {
+  if (!article_script || !article_applies(webkit_web_view_get_uri(view))) return;
+  // The script defines kosurfArticle once per page and keeps its state in
+  // KOSurf's isolated world; running it again only makes the call.
+  g_autofree char *js = g_strconcat(article_script,
+      on ? "\n;window.kosurfArticle(true);" : "\n;window.kosurfArticle(false);", NULL);
+  webkit_web_view_evaluate_javascript(view, js, -1, "kosurf-article", NULL, NULL, NULL, NULL);
+}
+
+static void add_param(GString *s, const char *key, const char *value) {
+  g_autofree char *v = g_uri_escape_string(value ? value : "", NULL, FALSE);
+  g_string_append_printf(s, "%s%s=%s", s->len ? "&" : "", key, v);
+}
+
+static void ui_update(void) {
+  if (!ui_view || !view) return;
+  const char *uri = webkit_web_view_get_uri(view);
+  WebKitBackForwardList *history = webkit_web_view_get_back_forward_list(view);
+  GString *s = g_string_new(NULL);
+  add_param(s, "title", page_stopped ? "Page stopped. Tap Reload." : webkit_web_view_get_title(view));
+  add_param(s, "url", uri);
+  add_param(s, "back", webkit_back_forward_list_get_back_item(history) || artifact_requested ? "1" : "0");
+  add_param(s, "forward", webkit_back_forward_list_get_forward_item(history) ? "1" : "0");
+  if (picker_open) add_param(s, "picker", "1");
+  add_param(s, "loading", loading ? "1" : "0");
+  add_param(s, "menu", menu_open ? "1" : "0");
+  add_param(s, "orientation", orientation_mode);
+  add_param(s, "article", !article_script || !article_applies(uri) ? "na" : article_on ? "on" : "off");
+  if (ui_state && !strcmp(ui_state, s->str)) {
+    g_string_free(s, TRUE);
+    return;
+  }
+  g_free(ui_state);
+  ui_state = g_string_free(s, FALSE);
+  if (!ui_ready) return;  // sent when the toolbar has loaded
+  // Only unreserved characters and %-escapes: safe in a quoted string.
+  g_autofree char *js = g_strdup_printf("location.hash='%s'", ui_state);
+  webkit_web_view_evaluate_javascript(ui_view, js, -1, NULL, NULL, NULL, NULL, NULL);
+}
+
+static void relayout(void) {
+  page_top = fullscreen ? 0 : BAR;
+  view_h = LH - page_top - (kb_visible ? KB_H : 0);
+  ui_h = menu_open ? LH : fullscreen ? 0 : BAR;
+  wpe_view_backend_dispatch_set_size(vb, LW / SCALE, view_h / SCALE);
+  if (ui_vb && ui_h) wpe_view_backend_dispatch_set_size(ui_vb, LW, ui_h);
+}
+
+static gboolean measure_picker(gpointer d);
+
+static void picker_measured(GObject *o, GAsyncResult *r, gpointer d) {
+  (void)d;
+  JSCValue *v = webkit_web_view_evaluate_javascript_finish(WEBKIT_WEB_VIEW(o), r, NULL);
+  g_autofree char *s = v ? jsc_value_to_string(v) : NULL;
+  if (v) g_object_unref(v);
+  int x0, y0, x1, y1;
+  if (!picker_open) return;
+  if (!s || sscanf(s, "%d,%d,%d,%d", &x0, &y0, &x1, &y1) != 4 || x1 <= x0) {
+    g_timeout_add(200, measure_picker, NULL);  // the page has not shown it yet
+    return;
+  }
+  pick_x0 = MAX(x0 - 4, 0); pick_y0 = MAX(y0 - 24, BAR);  // with its pointer
+  pick_x1 = MIN(x1 + 4, LW); pick_y1 = MIN(y1 + 4, LH);
+  compose(BAR, LH);
+}
+
+static gboolean measure_picker(gpointer d) {
+  (void)d;
+  if (picker_open)
+    webkit_web_view_evaluate_javascript(ui_view,
+        "(()=>{const p=document.querySelector('.popover');"
+        "if(!p)return '';const b=p.getBoundingClientRect();"
+        "return [b.left,b.top,b.right,b.bottom].map(Math.round).join(',')})()",
+        -1, NULL, NULL, NULL, picker_measured, NULL);
+  return G_SOURCE_REMOVE;
+}
+
+static void set_menu(int open, int picker) {
+  picker = open && picker;
+  if (menu_open == open && picker_open == picker) return;
+  menu_open = open;
+  picker_open = picker;
+  pick_x0 = pick_y0 = pick_x1 = pick_y1 = 0;
+  if (picker) g_timeout_add(150, measure_picker, NULL);
+  // Clear below the bar until the menu draws: the page shows meanwhile.
+  if (open) memset(uibuf + (size_t)BAR * LW, 0, (size_t)(LH - BAR) * LW * 4);
+  relayout();
+  ui_update();
+  if (!open) {
+    compose(0, LH);
+    if (kb_visible) draw_keyboard();
+    if (ek.clean) ek.clean(0);  // leave no ghost of the menu
+  }
+}
+
+void set_fullscreen(int on) {
+  // Full screen is for reading; it never hides a keyboard in use.
+  if (on && kb_visible) show_keyboard(0);
+  if (fullscreen == on) return;
+  fullscreen = on;
+  menu_open = picker_open = 0;
+  relayout();
+  ui_update();
+  compose(0, LH);
+}
+
+// Turns the screen: new buffers, both views resized, one clean refresh.
+static void set_rotation(int r) {
+  if (r == rotation) return;
+  rotation = r;
+  if (kb_visible) { kb_visible = 0; cancel_focus(); }
+  alloc_canvas();
+  relayout();
+  fill(0, 0, LW, LH, 255);
+  present(0, 0, LW, LH);
+  if (ek.clean) ek.clean(1);
+  printf("rotation %d\n", rotation);
+}
+
+// Which way up to show: Auto follows the sensor; Portrait and Landscape
+// follow it only between the two ways up of that orientation.
+static int choose_rotation(void) {
+  int land = rotation == 90 || rotation == 270;
+  int sland = sensed == 90 || sensed == 270;
+  if (!strcmp(orientation_mode, "portrait"))
+    return sensed >= 0 && !sland ? sensed : land ? 0 : rotation;
+  if (!strcmp(orientation_mode, "landscape"))
+    return sensed >= 0 && sland ? sensed : land ? rotation : 90;
+  return sensed >= 0 ? sensed : rotation;
+}
+
+static gboolean sensor_settled(gpointer d) {
+  (void)d;
+  settle_timer = 0;
+  sensed = pending_sensed;
+  set_rotation(choose_rotation());
+  return G_SOURCE_REMOVE;
+}
+
+// The tilt sensor reports through the buttons' device as EV_MSC/MSC_RAW, one
+// value per way up (the NTX boards' codes). The page turns against the
+// device. It can report a few ways up while the Kobo turns: wait until it
+// settles, as a rotation costs a full E Ink flash.
+void sensor_reported(int raw) {
+  int r = raw == 0x18 ? 0 : raw == 0x19 ? 270 : raw == 0x17 ? 180 : raw == 0x1a ? 90 : -1;
+  if (r < 0) return;
+  pending_sensed = r;
+  if (settle_timer) g_source_remove(settle_timer);
+  settle_timer = g_timeout_add(400, sensor_settled, NULL);
+}
+
+static const char *orientation_named(const char *name) {
+  static const char *const modes[] = {"auto", "portrait", "landscape"};
+  for (size_t i = 0; name && i < G_N_ELEMENTS(modes); i++)
+    if (!strcmp(name, modes[i])) return modes[i];
+  return NULL;
+}
+
+static void ui_command(const char *command, const char *argument) {
+  if (!strcmp(command, "menu")) {
+    set_menu(strcmp(argument, "close") != 0, !strcmp(argument, "orientation"));
+    return;
+  }
+  set_menu(0, 0);  // every other command also closes the menu
+  if (!strcmp(command, "back")) {
+    go_back();
+  } else if (!strcmp(command, "forward")) {
+    go_forward();
+  } else if (!strcmp(command, "reload")) {
+    g_clear_pointer(&retry_uri, g_free);
+    page_stopped = 0;
+    webkit_web_view_reload(view);
+  } else if (!strcmp(command, "stop")) {
+    webkit_web_view_stop_loading(view);
+  } else if (!strcmp(command, "go")) {
+    if (*argument) go_to(argument);
+  } else if (!strcmp(command, "library")) {
+    if (!switch_browser(start_page)) webkit_web_view_load_uri(view, start_page);
+  } else if (!strcmp(command, "fullscreen")) {
+    set_fullscreen(1);
+  } else if (!strcmp(command, "orientation")) {
+    const char *mode = orientation_named(argument);
+    if (mode) {
+      orientation_mode = mode;
+      save_setting("orientation", mode);
+      set_rotation(choose_rotation());
+    }
+  } else if (!strcmp(command, "article")) {
+    article_on = !strcmp(argument, "on");
+    save_setting("article", article_on ? "on" : "off");
+    apply_article(article_on);
+  } else if (!strcmp(command, "clean")) {
+    if (ek.clean) ek.clean(1);
+  } else if (!strcmp(command, "exit")) {
+    g_main_loop_quit(loop);
+  }
+  ui_update();
+}
+
+static void on_ui_title(GObject *o, GParamSpec *p, gpointer d) {
+  (void)p; (void)d;
+  static char *last;
+  const char *title = webkit_web_view_get_title(WEBKIT_WEB_VIEW(o));
+  if (!title || strncmp(title, "kosurf:", 7)) return;
+  g_auto(GStrv) part = g_strsplit(title + 7, ":", 3);
+  if (!part[0] || !*part[0] || !part[1] || !*part[1]) return;
+  if (last && !strcmp(last, part[0])) return;  // the same request again
+  g_free(last);
+  last = g_strdup(part[0]);
+  g_autofree char *argument = part[2] ? g_uri_unescape_string(part[2], NULL) : NULL;
+  ui_command(part[1], argument ? argument : "");
+}
+
+static void on_ui_load(WebKitWebView *v, WebKitLoadEvent ev, gpointer d) {
+  (void)v; (void)d;
+  if (ev != WEBKIT_LOAD_FINISHED) return;
+  ui_ready = 1;
+  g_clear_pointer(&ui_state, g_free);
+  ui_update();
+}
+
+// The toolbar page never leaves itself.
+static gboolean on_ui_policy(WebKitWebView *v, WebKitPolicyDecision *decision,
+                             WebKitPolicyDecisionType type, gpointer d) {
+  (void)v; (void)d;
+  if (type != WEBKIT_POLICY_DECISION_TYPE_NAVIGATION_ACTION &&
+      type != WEBKIT_POLICY_DECISION_TYPE_NEW_WINDOW_ACTION) return FALSE;
+  WebKitNavigationAction *a = webkit_navigation_policy_decision_get_navigation_action(
+      WEBKIT_NAVIGATION_POLICY_DECISION(decision));
+  const char *uri = webkit_uri_request_get_uri(webkit_navigation_action_get_request(a));
+  if (type == WEBKIT_POLICY_DECISION_TYPE_NAVIGATION_ACTION &&
+      g_str_has_prefix(uri, "file://" ENGINE_DIR "/ui/toolbar.html"))
+    webkit_policy_decision_use(decision);
+  else
+    webkit_policy_decision_ignore(decision);
+  return TRUE;
+}
+
+static void on_ui_crash(WebKitWebView *v, WebKitWebProcessTerminationReason r, gpointer d) {
+  (void)d;
+  if (r == WEBKIT_WEB_PROCESS_TERMINATED_BY_API) return;
+  printf("%lld toolbar process ended, reloading it\n", now_ms());
+  ui_ready = 0;
+  webkit_web_view_reload(v);
+}
+
 static void on_load(WebKitWebView *v, WebKitLoadEvent ev, gpointer d) {
   (void)d;
   const char *uri = webkit_web_view_get_uri(v);
@@ -973,8 +1329,9 @@ static void on_load(WebKitWebView *v, WebKitLoadEvent ev, gpointer d) {
   loading = ev != WEBKIT_LOAD_FINISHED;
   if (ev == WEBKIT_LOAD_STARTED || ev == WEBKIT_LOAD_FINISHED) {
     printf("%lld load %s\n", now_ms(), loading ? "started" : "finished");
-    if (!url_editing) draw_bar();
   }
+  if (ev == WEBKIT_LOAD_FINISHED && article_on) apply_article(1);
+  ui_update();
 }
 
 static gboolean on_load_failed(WebKitWebView *v, WebKitLoadEvent event,
@@ -1003,7 +1360,7 @@ static void on_crash(WebKitWebView *v, WebKitWebProcessTerminationReason r, gpoi
   page_stopped = 1;
   loading = 0;
   if (selftest) g_main_loop_quit(loop);
-  else draw_bar();
+  else ui_update();
 }
 
 static void on_uri(GObject *o, GParamSpec *p, gpointer d) {
@@ -1012,7 +1369,12 @@ static void on_uri(GObject *o, GParamSpec *p, gpointer d) {
   if (switch_browser(uri)) return;
   if (!artifact_requested) remember_library(uri);
   if (retry_uri && g_strcmp0(retry_uri, uri)) g_clear_pointer(&retry_uri, g_free);
-  if (!url_editing) draw_bar();
+  ui_update();
+}
+
+static void on_title(GObject *o, GParamSpec *p, gpointer d) {
+  (void)o; (void)p; (void)d;
+  ui_update();
 }
 
 static gboolean on_signal(gpointer d) {
@@ -1182,7 +1544,7 @@ static gboolean st_next(gpointer d) {
   (void)d;
   // CSS (x, y) on the test page -> logical pixels.
 #define TAP_CSS(cx, cy) st_tap_at((cx) * SCALE, (cy) * SCALE + BAR)
-  const char *typed[] = {"a", "b", "c", "Shift", "d", "@", "Del"};
+  const char *typed[] = {"a", "b", "c", "Shift", "d", "@", "Delete"};
   int step = st_step++;
   if (step == 0) {
     TAP_CSS(250, 120);  // the text field
@@ -1214,6 +1576,39 @@ static gboolean st_next(gpointer d) {
   return G_SOURCE_CONTINUE;
 }
 
+static void dump_panel(const char *name) {
+  g_autofree char *path = g_strdup_printf("%s/%s.pgm", home, name);
+  FILE *f = fopen(path, "wb");
+  if (!f) return;
+  fprintf(f, "P5\n%d %d\n255\n", PW, PH);
+  for (int i = 0; i < PW * PH; i++) fputc(fb[(size_t)i * 4 + 1], f);
+  fclose(f);
+  printf("ui-test: %s\n", name);
+}
+
+// --ui-test [address]: the toolbar, its menu and the orientation picker,
+// each saved as the panel shows it, then Article mode on and off.
+static gboolean ui_test_step(gpointer d) {
+  (void)d;
+  static int step, waited;
+  // Wait for both pages (slow under emulation), then let them draw.
+  if (step == 0 && (loading || !ui_ready) && waited++ < 60) return G_SOURCE_CONTINUE;
+  switch (step++) {
+    case 0: dump_panel("ui-bar"); ui_command("menu", "open"); break;
+    case 1: dump_panel("ui-menu"); ui_command("menu", "orientation"); break;
+    case 2: dump_panel("ui-picker"); ui_command("menu", "close"); break;
+    case 3: dump_panel("ui-closed"); ui_command("article", "on"); break;
+    case 4: dump_panel("ui-article"); ui_command("article", "off"); break;
+    case 5: ui_command("fullscreen", ""); break;
+    case 6: dump_panel("ui-fullscreen"); set_fullscreen(0); break;
+    default:
+      printf("ui-test: state %s\n", ui_state ? ui_state : "(none)");
+      g_main_loop_quit(loop);
+      return G_SOURCE_REMOVE;
+  }
+  return G_SOURCE_CONTINUE;
+}
+
 static void on_bench_title(GObject *o, GParamSpec *p, gpointer d) {
   (void)p; (void)d;
   const char *t = webkit_web_view_get_title(WEBKIT_WEB_VIEW(o));
@@ -1233,14 +1628,24 @@ static void st_loaded(WebKitWebView *v, WebKitLoadEvent ev, gpointer d) {
 
 int main(int argc, char **argv) {
   int bench = argc > 1 && !strcmp(argv[1], "--bench");
-  selftest = bench || (argc > 1 && !strcmp(argv[1], "--self-test"));
+  int uitest = argc > 1 && !strcmp(argv[1], "--ui-test");
+  selftest = bench || uitest || (argc > 1 && !strcmp(argv[1], "--self-test"));
   gboolean resuming = argc > 1 && !strcmp(argv[1], "--resume");
   g_autofree char *resumed = resuming ? read_switch() : NULL;
   const char *address = resuming ? resumed : argc > 1 ? argv[1] : NULL;
+  if (argc > 2 && !strcmp(argv[1], "--ui-test")) address = argv[2];
   setvbuf(stdout, NULL, _IOLBF, 0);
   if (getenv("KOSURF_HOME")) home = getenv("KOSURF_HOME");
   rotation = getenv("KOSURF_ROTATION") ? atoi(getenv("KOSURF_ROTATION")) : 0;
   if (rotation != 90 && rotation != 180 && rotation != 270) rotation = 0;
+  // The reader's choices from the menu, kept in the profile.
+  g_autofree char *saved_orientation = read_setting("orientation");
+  if (orientation_named(saved_orientation)) orientation_mode = orientation_named(saved_orientation);
+  g_autofree char *saved_article = read_setting("article");
+  article_on = saved_article && !strcmp(saved_article, "on");
+  rotation = choose_rotation();
+  if (!g_file_get_contents(ENGINE_DIR "/ui/article.js", &article_script, NULL, NULL))
+    fprintf(stderr, "no ui/article.js: Article mode is off\n");
   // The Kobo has no GPU: WebKit draws pages with Skia on the CPU and hands
   // them over in shared memory. WebKit's own sandbox needs bubblewrap and
   // user namespaces, which the Kobo kernel lacks; kosurf-wpe-guard confines
@@ -1256,10 +1661,8 @@ int main(int argc, char **argv) {
     return 4;
   }
   open_screen();
-  layout_bar();
   view_h = LH - BAR;
   fill(0, 0, LW, LH, 255);
-  draw_bar();
   if (!resuming) {
     present(0, 0, LW, LH);
     if (ek.clean) ek.clean(1);
@@ -1287,9 +1690,10 @@ int main(int argc, char **argv) {
                                               WEBKIT_COOKIE_POLICY_ACCEPT_ALWAYS);
     }
   }
+  WebKitWebContext *context = open_context();
   view = WEBKIT_WEB_VIEW(g_object_new(WEBKIT_TYPE_WEB_VIEW,
       "backend", webkit_web_view_backend_new(vb, NULL, NULL), "settings", s,
-      "network-session", session, "web-context", open_context(),
+      "network-session", session, "web-context", context,
       "user-content-manager", content, NULL));
   wpe_view_backend_dispatch_set_device_scale_factor(vb, SCALE);
   wpe_view_backend_add_activity_state(vb, wpe_view_activity_state_visible |
@@ -1299,6 +1703,29 @@ int main(int argc, char **argv) {
   g_signal_connect(view, "create", G_CALLBACK(on_create), NULL);
   g_signal_connect(view, "web-process-terminated", G_CALLBACK(on_crash), NULL);
   g_signal_connect(view, "notify::uri", G_CALLBACK(on_uri), NULL);
+  g_signal_connect(view, "notify::title", G_CALLBACK(on_title), NULL);
+
+  // The toolbar: KOSurf's own page, at scale 1, sharing the page's network
+  // session (it makes no requests) and web context.
+  if (!bench) {
+    ui_exp = wpe_view_backend_exportable_fdo_create(&ui_client, NULL, LW, BAR);
+    ui_vb = wpe_view_backend_exportable_fdo_get_view_backend(ui_exp);
+    WebKitSettings *us = webkit_settings_new();
+    webkit_settings_set_enable_smooth_scrolling(us, FALSE);
+    webkit_settings_set_allow_file_access_from_file_urls(us, TRUE);  // its fonts
+    ui_view = WEBKIT_WEB_VIEW(g_object_new(WEBKIT_TYPE_WEB_VIEW,
+        "backend", webkit_web_view_backend_new(ui_vb, NULL, NULL), "settings", us,
+        "network-session", session, "web-context", context, NULL));
+    WebKitColor clear = {0, 0, 0, 0};
+    webkit_web_view_set_background_color(ui_view, &clear);
+    wpe_view_backend_add_activity_state(ui_vb, wpe_view_activity_state_visible |
+        wpe_view_activity_state_in_window);
+    g_signal_connect(ui_view, "notify::title", G_CALLBACK(on_ui_title), NULL);
+    g_signal_connect(ui_view, "load-changed", G_CALLBACK(on_ui_load), NULL);
+    g_signal_connect(ui_view, "decide-policy", G_CALLBACK(on_ui_policy), NULL);
+    g_signal_connect(ui_view, "web-process-terminated", G_CALLBACK(on_ui_crash), NULL);
+    webkit_web_view_load_uri(ui_view, "file://" ENGINE_DIR "/ui/toolbar.html");
+  }
   if (artifact_mode)
     g_signal_connect(view, "resource-load-started", G_CALLBACK(artifact_resource_started), NULL);
 
@@ -1310,6 +1737,9 @@ int main(int argc, char **argv) {
   if (bench) {
     g_signal_connect(view, "notify::title", G_CALLBACK(on_bench_title), NULL);
     webkit_web_view_load_uri(view, "file://" ENGINE_DIR "/bench.html");
+  } else if (uitest) {
+    g_timeout_add(7000, ui_test_step, NULL);
+    webkit_web_view_load_uri(view, address && argc > 2 ? argv[2] : start_page);
   } else if (selftest) {
     g_signal_connect(view, "load-changed", G_CALLBACK(st_loaded), NULL);
     webkit_web_view_load_uri(view, "file://" ENGINE_DIR "/self-test.html");
