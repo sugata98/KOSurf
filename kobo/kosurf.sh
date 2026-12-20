@@ -117,24 +117,34 @@ cd "${KOSURF_DIR}" || exit 1
 
 # Developer switch: with a file named "devtools" next to this script,
 # Chromium's remote debugging listens on the Kobo itself (127.0.0.1 only),
-# for use through an SSH tunnel. Delete the file to turn it off.
-DEVTOOLS=
-[ -f "${KOSURF_DIR}/devtools" ] && DEVTOOLS=--remote-debugging-port=9222
+# for use through an SSH tunnel, and any Chromium flags written in that
+# file are added. A file named "relaunch" there, made before KOSurf is
+# closed, starts it again, so a change can be tried without touching the
+# Kobo. Delete "devtools" to turn all of this off.
+devtools() { [ -f "${KOSURF_DIR}/devtools" ]; }
 
 # Scope the ARM runtime to Chromium and its children only.
 ulimit -c 0
-LD_LIBRARY_PATH="${KOSURF_DIR}/lib" ./kosurf-guard \
-  --ozone-platform=kosurf --no-zygote --no-sandbox \
-  --disable-gpu --in-process-gpu --disable-gpu-compositing \
-  --disable-software-rasterizer --disable-dev-shm-usage \
-  --enable-low-end-device-mode --renderer-process-limit=2 \
-  --disable-smooth-scrolling --disable-background-networking \
-  --disable-component-update --mute-audio \
-  --enable-features=NetworkServiceInProcess2 --enable-logging=stderr \
-  --disk-cache-size=16777216 --user-data-dir="${PROFILE}" ${DEVTOOLS} \
-  --kosurf-data="${HOME}" --kosurf-library="${LIBRARY}" \
-  --kosurf-rotation="${ROTATION}" -- "$@" >>"${DATA}/kosurf.log" 2>&1
-status=$?
+while :; do
+  rm -f "${KOSURF_DIR}/relaunch"
+  DEVTOOLS=
+  devtools && DEVTOOLS="--remote-debugging-port=9222 $(cat "${KOSURF_DIR}/devtools")"
+  # shellcheck disable=SC2086 # DEVTOOLS holds several flags on purpose.
+  LD_LIBRARY_PATH="${KOSURF_DIR}/lib" ./kosurf-guard \
+    --ozone-platform=kosurf --no-zygote --no-sandbox \
+    --disable-gpu --in-process-gpu --disable-gpu-compositing \
+    --disable-software-rasterizer --disable-dev-shm-usage \
+    --enable-low-end-device-mode --renderer-process-limit=2 \
+    --disable-smooth-scrolling --disable-background-networking \
+    --disable-component-update --mute-audio \
+    --enable-features=NetworkServiceInProcess2 --enable-logging=stderr \
+    --disk-cache-size=16777216 --user-data-dir="${PROFILE}" ${DEVTOOLS} \
+    --kosurf-data="${HOME}" --kosurf-library="${LIBRARY}" \
+    --kosurf-rotation="${ROTATION}" -- "$@" >>"${DATA}/kosurf.log" 2>&1
+  status=$?
+  devtools && [ -f "${KOSURF_DIR}/relaunch" ] || break
+  echo "kosurf.sh: relaunching" >>"${DATA}/kosurf.log"
+done
 
 # Make sure positions and the handoff note are on the storage before the
 # device sleeps or someone plugs in USB.
