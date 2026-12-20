@@ -50,6 +50,27 @@ expect "$(grep '^--kosurf-rotation=' "$work/args" )" "--kosurf-rotation=0" "rota
 expect "$(cat "$work/data/handoff")" "reason=exit" "note left for launcher"
 [ -f "$work/data/kosurf.old.log" ] || { echo "FAIL old log"; fail=1; }
 
+# No developer switch: no debugging, and a "relaunch" file is ignored.
+expect "$(grep -c remote-debugging "$work/args")" 0 "no debugging by default"
+touch "$work/relaunch"; : > "$work/runs"
+printf '#!/bin/sh\necho run >> "%s/runs"\n' "$work" > "$work/kosurf-guard"
+sh "$work/kosurf.sh"; expect "$(wc -l < "$work/runs" | tr -d ' ')" 1 "relaunch ignored"
+
+# Developer switch: debugging on, its flags added, and "relaunch" made
+# during a run starts KOSurf once more.
+printf -- '--foo=1 --bar\n' > "$work/devtools"; rm -f "$work/relaunch"; : > "$work/runs"
+cat > "$work/kosurf-guard" <<FAKE
+#!/bin/sh
+echo "\$*" >> "$work/runs"
+[ "\$(wc -l < "$work/runs")" -lt 2 ] && touch "$work/relaunch"
+exit 0
+FAKE
+sh "$work/kosurf.sh"; expect "$?" 0 "devtools exit"
+expect "$(wc -l < "$work/runs" | tr -d ' ')" 2 "relaunched once"
+expect "$(grep -c -- '--remote-debugging-port=9222 --foo=1 --bar ' "$work/runs")" 2 "devtools flags"
+[ -e "$work/relaunch" ] && { echo "FAIL relaunch left"; fail=1; }
+rm "$work/devtools"
+
 # Missing program.
 rm "$work/kosurf"; sh "$work/kosurf.sh" 2>/dev/null; expect "$?" 127 "missing"
 
