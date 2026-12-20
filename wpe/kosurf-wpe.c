@@ -180,7 +180,7 @@ static WebKitWebView *view;
 static GMainLoop *loop;
 static const char *home = "/home/kosurf";
 static const char *quit_reason = "exit";
-static int view_h, kb_visible, loading, frames;
+static int view_h, kb_visible, loading, frames, page_stopped;
 
 // Toolbar, laid out across the logical width: the address takes the rest.
 enum { B_CLOSE, B_BACK, B_RELOAD, B_URL, B_KEYS, B_COUNT };
@@ -214,6 +214,8 @@ static void draw_bar(void) {
   const char *uri = view ? webkit_web_view_get_uri(view) : NULL;
   if (url_editing)
     snprintf(shown, sizeof shown, "%s|", url_buf);
+  else if (page_stopped)
+    snprintf(shown, sizeof shown, "Page stopped. Tap Reload.");
   else if (uri && !strncmp(uri, start_page, strlen(start_page)))
     snprintf(shown, sizeof shown, "%s", loading ? "Loading" : "");
   else
@@ -350,8 +352,8 @@ static void press_key(int i) {
     case K_ENTER:
       if (url_editing) {
         url_editing = 0;
+        show_keyboard(0);
         go_to(url_buf);
-        draw_keyboard();
         draw_bar();
       } else send_key(0xff0d);  // Return
       return;
@@ -379,6 +381,19 @@ static int target = T_NONE, target_idx = -1;
 #define FRAME_IDLE_MS 300
 #define FRAME_TOUCH_MS 80
 static guint frame_timer;
+static long long interactive_until;
+// Shorten a pending idle wait on the first input. Subsequent motion must
+// never postpone a frame. Keep feedback fast just after the finger lifts.
+static void input_feedback(void) {
+  long long now = now_ms();
+  interactive_until = now + 400;
+  if (!frame_timer) return;
+  GSource *timer = g_main_context_find_source_by_id(NULL, frame_timer);
+  gint64 deadline = (now + FRAME_TOUCH_MS) * 1000;
+  if (timer && g_source_get_ready_time(timer) > deadline)
+    g_source_set_ready_time(timer, deadline);
+}
+
 static gboolean frame_done(gpointer d) {
   (void)d;
   frame_timer = 0;
@@ -432,7 +447,8 @@ static void on_shm(void *data, struct wpe_fdo_shm_exported_buffer *buffer) {
   wpe_view_backend_exportable_fdo_dispatch_release_shm_exported_buffer(exportable, buffer);
   if (!frames++) printf("%lld first frame\n", now_ms());
   if (!frame_timer)
-    frame_timer = g_timeout_add(target != T_NONE ? FRAME_TOUCH_MS : FRAME_IDLE_MS,
+    frame_timer = g_timeout_add((target != T_NONE || now_ms() < interactive_until)
+                                    ? FRAME_TOUCH_MS : FRAME_IDLE_MS,
                                 frame_done, NULL);
 }
 
@@ -453,23 +469,38 @@ static void send_touch(enum wpe_input_touch_event_type t, int x, int y) {
   wpe_view_backend_dispatch_touch_event(vb, &ev);
 }
 
+// Ignore a focus result if the reader has already scrolled, navigated or
+// touched a different control. Avoid a web-process round trip on swipes.
+static guint focus_generation, focus_timer, focus_retries;
+static gboolean check_focus(gpointer d);
+static int tap_x, tap_y, dragged;
+static void cancel_focus(void) {
+  focus_generation++;
+  focus_retries = 0;
+  if (focus_timer) { g_source_remove(focus_timer); focus_timer = 0; }
+}
+
 static void on_focus(GObject *o, GAsyncResult *r, gpointer d) {
   (void)d;
   JSCValue *v = webkit_web_view_evaluate_javascript_finish(WEBKIT_WEB_VIEW(o), r, NULL);
   if (!v) return;
-  if (jsc_value_to_boolean(v) && !kb_visible) show_keyboard(1);
+  if (GPOINTER_TO_UINT(d) == focus_generation && !kb_visible) {
+    if (jsc_value_to_boolean(v)) show_keyboard(1);
+    // WebKit may still be dispatching the tap when the first query runs.
+    else if (!focus_retries++) focus_timer = g_timeout_add(350, check_focus, d);
+  }
   g_object_unref(v);
 }
 
 // After a tap on the page: open the keyboard if a text field has focus.
 static gboolean check_focus(gpointer d) {
-  (void)d;
+  focus_timer = 0;
   webkit_web_view_evaluate_javascript(view,
       "(()=>{let e=document.activeElement;"
       "while(e&&e.shadowRoot&&e.shadowRoot.activeElement)e=e.shadowRoot.activeElement;"
       "return !!e&&(e.isContentEditable||e.tagName=='TEXTAREA'||(e.tagName=='INPUT'&&"
       "!/^(button|submit|checkbox|radio|range|color|file|image|reset|hidden)$/.test(e.type)))})()",
-      -1, "kosurf", NULL, NULL, on_focus, NULL);
+      -1, "kosurf", NULL, NULL, on_focus, d);
   return G_SOURCE_REMOVE;
 }
 
@@ -488,6 +519,9 @@ static int key_hit(int x, int y) {
 }
 
 static void touch_down(int x, int y) {
+  cancel_focus();
+  tap_x = x; tap_y = y; dragged = 0;
+  input_feedback();
   if (ek.interaction) ek.interaction(1, now_ms());
   if (y < BAR) {
     target = T_BAR;
@@ -510,6 +544,7 @@ static int clamp_view_y(int y) {
 }
 
 static void touch_move(int x, int y) {
+  if (abs(x - tap_x) > 24 || abs(y - tap_y) > 24) dragged = 1;
   if (target == T_VIEW) send_touch(wpe_input_touch_event_type_motion, x, clamp_view_y(y));
 }
 
@@ -532,10 +567,12 @@ static void bar_action(int i) {
 }
 
 static void touch_up(int x, int y) {
+  input_feedback();
   if (ek.interaction) ek.interaction(0, now_ms());
   if (target == T_VIEW) {
     send_touch(wpe_input_touch_event_type_up, x, clamp_view_y(y));
-    g_timeout_add(450, check_focus, NULL);
+    if (!dragged && !kb_visible && abs(x - tap_x) <= 24 && abs(y - tap_y) <= 24)
+      focus_timer = g_timeout_add(180, check_focus, GUINT_TO_POINTER(focus_generation));
   } else if (target == T_KEY && target_idx >= 0) {
     int i = target_idx;
     draw_key(i, 0);
@@ -601,6 +638,7 @@ static gboolean on_keys(gint fd, GIOCondition c, gpointer d) {
   for (int i = 0; i < (int)(n / (ssize_t)sizeof ev[0]); i++) {
     if (ev[i].type != EV_KEY || ev[i].value != 1) continue;
     int code = ev[i].code;
+    input_feedback();
     if (code == KEY_POWER) {
       quit_reason = "sleep";
       g_main_loop_quit(loop);
@@ -733,12 +771,16 @@ static void write_handoff(void) {
   if (!f) return;
   const char *uri = view ? webkit_web_view_get_uri(view) : NULL;
   fprintf(f, "reason=%s\n", quit_reason);
-  if (uri && strncmp(uri, "file:", 5) && !strchr(uri, '\n')) fprintf(f, "url=%s\n", uri);
+  // Never copy sign-in query parameters or fragments to KOReader settings.
+  if (uri && (g_str_has_prefix(uri, "https://") || g_str_has_prefix(uri, "http://")) &&
+      !strpbrk(uri, "\r\n?#") && !strchr(uri, '@'))
+    fprintf(f, "url=%s\n", uri);
   if (fclose(f) == 0) rename(tmp, path);
 }
 
 static void on_load(WebKitWebView *v, WebKitLoadEvent ev, gpointer d) {
   (void)v; (void)d;
+  if (ev == WEBKIT_LOAD_STARTED) { cancel_focus(); page_stopped = 0; }
   loading = ev != WEBKIT_LOAD_FINISHED;
   if (ev == WEBKIT_LOAD_STARTED || ev == WEBKIT_LOAD_FINISHED) {
     printf("%lld load %s\n", now_ms(), loading ? "started" : "finished");
@@ -756,9 +798,14 @@ static WebKitWebView *on_create(WebKitWebView *v, WebKitNavigationAction *a, gpo
 static void on_crash(WebKitWebView *v, WebKitWebProcessTerminationReason r, gpointer d) {
   (void)d;
   if (r == WEBKIT_WEB_PROCESS_TERMINATED_BY_API) return;
-  printf("%lld web process ended (%s), reloading\n", now_ms(),
+  printf("%lld web process ended (%s), waiting for manual reload\n", now_ms(),
          r == WEBKIT_WEB_PROCESS_EXCEEDED_MEMORY_LIMIT ? "memory" : "crash");
-  webkit_web_view_reload(v);
+  // A restart loop can exhaust RAM and interrupt sign-in repeatedly.
+  cancel_focus();
+  page_stopped = 1;
+  loading = 0;
+  if (selftest) g_main_loop_quit(loop);
+  else draw_bar();
 }
 
 static void on_uri(GObject *o, GParamSpec *p, gpointer d) {
@@ -811,7 +858,7 @@ static WebKitWebContext *open_context(void) {
 
 // ---------------------------------------------------------------- self test
 
-static int st_step;
+static int st_step, st_passed, st_wait;
 static void st_tap_at(int x, int y) {
   touch_down(x, y);
   touch_up(x, y);
@@ -827,6 +874,8 @@ static void st_report(GObject *o, GAsyncResult *r, gpointer d) {
   (void)d;
   JSCValue *v = webkit_web_view_evaluate_javascript_finish(WEBKIT_WEB_VIEW(o), r, NULL);
   char *s = v ? jsc_value_to_string(v) : g_strdup("(no result)");
+  st_passed = !strcmp(s, "{\"value\":\"abcD\",\"clicked\":\"clicked\",\"touches\":2}");
+  if (v) g_object_unref(v);
   printf("self-test page state: %s\n", s);
   g_free(s);
 }
@@ -840,6 +889,7 @@ static gboolean st_next(gpointer d) {
   if (step == 0) {
     TAP_CSS(250, 120);  // the text field
   } else if (step == 1) {
+    if (!kb_visible && st_wait++ < 3) { st_step--; return G_SOURCE_CONTINUE; }
     printf("self-test keyboard after tapping field: %s\n", kb_visible ? "shown" : "hidden");
   } else if (step >= 2 && step < 2 + (int)G_N_ELEMENTS(typed)) {
     int k = find_key(typed[step - 2]);
@@ -954,5 +1004,5 @@ int main(int argc, char **argv) {
   if (!selftest) write_handoff();
   goodbye();
   printf("%lld closed (%s) after %d frames\n", now_ms(), quit_reason, frames);
-  return 0;
+  return selftest && (page_stopped || (!bench && !st_passed)) ? 7 : 0;
 }

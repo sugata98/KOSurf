@@ -91,7 +91,7 @@ function Kosurf:addToMainMenu(menu_items)
             },
             {
                 text = _("Use the WebKit engine"),
-                help_text = _("KOSurf comes in two builds: WebKit (lighter, and passes more sign-in checks) and Chromium."),
+                help_text = _("Switch between WebKit and Chromium. Each engine keeps its own browsing data. Sign-in compatibility varies by site."),
                 enabled_func = function()
                     return installed(Launcher.WEBKIT_DIR) and installed(Launcher.DEFAULT_DIR)
                 end,
