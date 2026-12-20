@@ -11,10 +11,15 @@
 #include "third_party/skia/include/core/SkSurface.h"
 #include "ui/gfx/geometry/rect.h"
 #include "ui/gfx/vsync_provider.h"
+#include "ui/gl/gl_display.h"
 #include "ui/gl/gl_implementation.h"
+#include "ui/gl/gl_surface_egl.h"
+#include "ui/gl/init/gl_factory.h"
 #include "ui/ozone/platform/kosurf/eink_bridge.h"
 #include "ui/ozone/platform/kosurf/framebuffer.h"
 #include "ui/ozone/platform/kosurf/kosurf_display.h"
+#include "ui/ozone/common/egl_util.h"
+#include "ui/ozone/common/gl_ozone_egl.h"
 #include "ui/ozone/public/surface_ozone_canvas.h"
 
 namespace kosurf {
@@ -82,20 +87,60 @@ class FramebufferCanvas : public ui::SurfaceOzoneCanvas {
   bool next_present_is_full_ = true;
 };
 
+// GL for pages only: ANGLE over SwiftShader, into off-screen buffers. The
+// screen itself is never a GL surface, so there is no view surface to give.
+class OffscreenGLOzone : public ui::GLOzoneEGL {
+ public:
+  OffscreenGLOzone() = default;
+  OffscreenGLOzone(const OffscreenGLOzone&) = delete;
+  OffscreenGLOzone& operator=(const OffscreenGLOzone&) = delete;
+  ~OffscreenGLOzone() override = default;
+
+  // ui::GLOzone:
+  scoped_refptr<gl::GLSurface> CreateViewGLSurface(
+      gl::GLDisplay* display,
+      gfx::AcceleratedWidget window) override {
+    return nullptr;
+  }
+
+  scoped_refptr<gl::GLSurface> CreateOffscreenGLSurface(
+      gl::GLDisplay* display,
+      const gfx::Size& size) override {
+    return gl::InitializeGLSurface(
+        base::MakeRefCounted<gl::PbufferGLSurfaceEGL>(
+            display->GetAs<gl::GLDisplayEGL>(), size));
+  }
+
+ protected:
+  // ui::GLOzoneEGL:
+  gl::EGLDisplayPlatform GetNativeDisplay() override {
+    return gl::EGLDisplayPlatform(EGL_DEFAULT_DISPLAY);
+  }
+
+  bool LoadGLES2Bindings(
+      const gl::GLImplementationParts& implementation) override {
+    return ui::LoadDefaultEGLGLES2Bindings(implementation);
+  }
+};
+
 }  // namespace
 
-KosurfSurfaceFactory::KosurfSurfaceFactory() = default;
+KosurfSurfaceFactory::KosurfSurfaceFactory()
+    : swiftshader_(std::make_unique<OffscreenGLOzone>()) {}
 KosurfSurfaceFactory::~KosurfSurfaceFactory() = default;
 
 std::vector<gl::GLImplementationParts>
 KosurfSurfaceFactory::GetAllowedGLImplementations() {
-  // No GPU: everything is drawn by Skia on the CPU.
-  return {};
+  // No GPU. The screen is drawn by Skia on the CPU; ANGLE, backed by
+  // SwiftShader, is offered only so pages can use WebGL.
+  return {gl::GLImplementationParts(gl::kGLImplementationEGLANGLE)};
 }
 
 ui::GLOzone* KosurfSurfaceFactory::GetGLOzone(
     const gl::GLImplementationParts& implementation) {
-  return nullptr;
+  return implementation.gl == gl::kGLImplementationEGLANGLE
+             ? swiftshader_.get()
+             : nullptr;
 }
 
 std::unique_ptr<ui::SurfaceOzoneCanvas>
