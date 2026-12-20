@@ -22,6 +22,7 @@
 #include "content/public/browser/storage_partition.h"
 #include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/web_contents.h"
+#include "content/public/browser/web_contents_observer.h"
 #include "content/public/common/isolated_world_ids.h"
 #include "content/shell/browser/shell.h"
 #include "content/shell/browser/shell_platform_data_aura.h"
@@ -31,6 +32,8 @@
 #include "services/network/public/mojom/cookie_manager.mojom.h"
 #include "ui/aura/window.h"
 #include "ui/aura/window_tree_host.h"
+#include "ui/events/event.h"
+#include "ui/events/event_utils.h"
 #include "ui/ozone/platform/kosurf/kosurf_display.h"
 #include "ui/ozone/platform/kosurf/orientation.h"
 
@@ -58,9 +61,23 @@ constexpr char kTurnPage[] = R"JS((function(d) {
 
 }  // namespace
 
+// Focusing the page in SetContents comes before its first page exists, so
+// it does not take, and without focus a tapped field gets the caret but the
+// page keyboard is never told. So focus the page each time a new one is
+// shown. Nothing else in KOSurf takes focus.
+class PageFocus : public content::WebContentsObserver {
+ public:
+  using content::WebContentsObserver::Observe;
+  void PrimaryPageChanged(content::Page& page) override {
+    if (web_contents())
+      web_contents()->Focus();
+  }
+};
+
 ReaderWindow::ReaderWindow() = default;
 
 ReaderWindow::~ReaderWindow() {
+  page_focus_.reset();
   reading_.reset();
   article_.reset();
   page_keyboard_.reset();
@@ -154,6 +171,9 @@ void ReaderWindow::SetContents(content::Shell* shell) {
   container_->StackChildAtTop(toolbar_->native_view());
   view->Show();
   shell->web_contents()->Focus();
+  if (!page_focus_)
+    page_focus_ = std::make_unique<PageFocus>();
+  page_focus_->Observe(shell->web_contents());
   reading_->Track(shell->web_contents());
   article_->Track(shell->web_contents());
   Layout();
@@ -416,11 +436,58 @@ void ReaderWindow::StartCommandScript() {
                 return;
               LOG(INFO) << "KOSurf: test command " << command << " "
                         << argument;
+              if (command == "tap-field") {
+                window->TapFirstField();
+                return;
+              }
               window->OnToolbarCommand(command, argument);
             },
             weak_factory_.GetWeakPtr(), command, argument),
         delay);
   }
+}
+
+// Test script only: taps the first text field on the page as a finger
+// would, so the page keyboard can be checked without a touchscreen.
+void ReaderWindow::TapFirstField() {
+  content::Shell* shell = shells_.empty() ? nullptr : shells_.back().get();
+  if (!shell)
+    return;
+  shell->web_contents()->GetPrimaryMainFrame()->ExecuteJavaScriptInIsolatedWorld(
+      u"(function() {"
+      u"  var f = document.querySelector('input[type=email], input[type=text],"
+      u"      input:not([type]), textarea');"
+      u"  if (!f) return null;"
+      u"  f.scrollIntoView({block: 'center'});"
+      u"  var r = f.getBoundingClientRect();"
+      u"  return [r.left + r.width / 2, r.top + r.height / 2];"
+      u"})()",
+      base::BindOnce(&ReaderWindow::TapAt, weak_factory_.GetWeakPtr()),
+      content::ISOLATED_WORLD_ID_CONTENT_END);
+}
+
+void ReaderWindow::TapAt(base::Value point) {
+  content::Shell* shell = shells_.empty() ? nullptr : shells_.back().get();
+  const base::ListValue* xy = point.GetIfList();
+  if (!shell || !xy || xy->size() != 2) {
+    LOG(INFO) << "KOSurf: test tap found no field";
+    return;
+  }
+  gfx::Point at = shell->web_contents()->GetNativeView()
+                      ->GetBoundsInRootWindow().origin();
+  at.Offset((*xy)[0].GetDouble(), (*xy)[1].GetDouble());
+  aura::WindowTreeHost* host = platform_->host();
+  const gfx::Point pixels =
+      gfx::ScaleToRoundedPoint(at, host->device_scale_factor());
+  LOG(INFO) << "KOSurf: test tap at " << pixels.ToString();
+  const ui::PointerDetails finger(ui::EventPointerType::kTouch, 0);
+  ui::TouchEvent press(ui::EventType::kTouchPressed, pixels,
+                       ui::EventTimeForNow(), finger);
+  (void)host->GetEventSource()->SendEventToSink(&press);
+  ui::TouchEvent release(ui::EventType::kTouchReleased, pixels,
+                         ui::EventTimeForNow() + base::Milliseconds(80),
+                         finger);
+  (void)host->GetEventSource()->SendEventToSink(&release);
 }
 
 void ReaderWindow::OnToolbarCommand(const std::string& command,

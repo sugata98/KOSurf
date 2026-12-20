@@ -12,6 +12,7 @@
 #include <string>
 #include <vector>
 
+#include "base/values.h"
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
 #include "content/shell/browser/shell_platform_delegate.h"
@@ -27,6 +28,8 @@ class ShellPlatformDataAura;
 }
 
 namespace kosurf {
+
+class PageFocus;
 
 class ReaderWindow : public content::ShellPlatformDelegate,
                      public Toolbar::Delegate,
@@ -88,6 +91,8 @@ class ReaderWindow : public content::ShellPlatformDelegate,
   void Layout();
   void UpdateToolbar();
   void StartCommandScript();
+  void TapFirstField();
+  void TapAt(base::Value point);
   // Saves are done; flush cookies and exit (see .cc).
   void Leave();
   // Leaves a note for the launcher (see kobo/README.md), then closes.
@@ -107,6 +112,7 @@ class ReaderWindow : public content::ShellPlatformDelegate,
 
   // Windows in the order they were opened; the last one is shown.
   std::vector<raw_ptr<content::Shell>> shells_;
+  std::unique_ptr<PageFocus> page_focus_;
 
   bool fullscreen_ = false;
   bool menu_open_ = false;
