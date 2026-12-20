@@ -30,6 +30,9 @@ Toolbar::Toolbar(content::BrowserContext* context,
       page_(net::FilePathToFileURL(Library::UiDir().Append(page))) {
   contents_ =
       content::WebContents::Create(content::WebContents::CreateParams(context));
+  // The rotation chooser overlays the page without resizing its viewport.
+  if (page == "toolbar.html")
+    contents_->SetPageBaseBackgroundColor(SK_ColorTRANSPARENT);
   Observe(contents_.get());
   contents_->GetController().LoadURL(page_, content::Referrer(),
                                      ui::PAGE_TRANSITION_AUTO_TOPLEVEL,
@@ -50,6 +53,7 @@ std::string Toolbar::EncodeState(const State& s) {
   return "title=" + enc(base::UTF16ToUTF8(s.title)) +
          "&url=" + enc(s.url.spec()) + "&back=" + Flag(s.can_go_back) +
          "&forward=" + Flag(s.can_go_forward) +
+         (s.picker_open ? "&picker=1" : "") +
          "&loading=" + Flag(s.loading) + "&menu=" + Flag(s.menu_open) +
          "&orientation=" + enc(s.orientation) + "&article=" + enc(s.article);
 }

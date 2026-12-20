@@ -32,6 +32,7 @@ function render() {
     forward: p.get('forward') === '1',
     loading: p.get('loading') === '1',
     menu: p.get('menu') === '1',
+    picker: p.get('picker') === '1',
     orientation: p.get('orientation') || 'auto',
     article: p.get('article') || 'na',
   };
@@ -50,7 +51,7 @@ function render() {
   document.getElementById('where').textContent = primary;
   document.getElementById('path').textContent = path;
   document.getElementById('page').setAttribute('aria-label', 'Edit address, ' + primary + path);
-  document.getElementById('more').setAttribute('aria-expanded', String(state.menu));
+  document.getElementById('more').setAttribute('aria-expanded', String(state.menu && !state.picker));
   document.getElementById('refresh').setAttribute('aria-label', state.loading ? 'Stop loading' : 'Reload page');
   document.getElementById('menu-title').textContent = shown;
   document.getElementById('back').disabled = !state.back;
@@ -63,8 +64,10 @@ function render() {
   const article = document.getElementById('article');
   article.disabled = state.article === 'na';
   article.setAttribute('aria-pressed', String(state.article === 'on'));
-  const opening = state.menu && !document.body.classList.contains('menu-open');
-  if (!state.menu && typeof showKeyboard === 'function') showKeyboard(false);
+  const opening = state.menu && !state.picker &&
+      (!document.body.classList.contains('menu-open') || document.documentElement.classList.contains('picking'));
+  document.documentElement.classList.toggle('picking', state.picker);
+  if ((!state.menu || state.picker) && typeof showKeyboard === 'function') showKeyboard(false);
   document.body.classList.toggle('menu-open', state.menu);
   if (opening) {
     clearError();
@@ -87,11 +90,11 @@ function editAddress() {
 
 document.getElementById('refresh').addEventListener('click', () => send(state.loading ? 'stop' : 'reload'));
 document.getElementById('page').addEventListener('click', () => {
-  if (state.menu) return editAddress();
+  if (state.menu && !state.picker) return editAddress();
   editOnOpen = true;
   send('menu', 'open');
 });
-document.getElementById('more').addEventListener('click', () => send('menu', state.menu ? 'close' : 'open'));
+document.getElementById('more').addEventListener('click', () => send('menu', state.menu && !state.picker ? 'close' : 'open'));
 for (const button of document.querySelectorAll('[data-command]')) {
   button.addEventListener('click', () => send(button.dataset.command));
 }
@@ -176,6 +179,8 @@ address.addEventListener('pointerdown', () => showKeyboard(true));
 const ORIENTATION_NAMES = { auto: 'Auto-rotate', portrait: 'Portrait', landscape: 'Landscape' };
 const orientationButton = document.getElementById('orientation');
 const orientationOptions = document.getElementById('orientation-options');
+const turn = document.getElementById('turn');
+turn.addEventListener('click', () => send('menu', state.picker ? 'close' : 'orientation'));
 function showOrientation(show) {
   orientationOptions.hidden = !show;
   orientationButton.setAttribute('aria-expanded', String(show));
@@ -186,11 +191,16 @@ function renderOrientation() {
   for (const option of orientationOptions.querySelectorAll('[data-orientation]')) {
     option.setAttribute('aria-checked', String(option.dataset.orientation === state.orientation));
   }
-  if (!state.menu) showOrientation(false);
+  turn.dataset.mode = state.orientation;
+  turn.setAttribute('aria-label', 'Screen orientation, ' + ORIENTATION_NAMES[state.orientation]);
+  turn.setAttribute('aria-expanded', String(state.picker));
+  if (state.picker) showOrientation(true);
+  else if (!state.menu || document.documentElement.classList.contains('picking')) showOrientation(false);
 }
 orientationButton.addEventListener('click', (event) => {
   event.stopPropagation();
   showOrientation(orientationOptions.hidden);
+  if (!orientationOptions.hidden) orientationOptions.scrollIntoView({ block: 'nearest' });
 });
 for (const option of orientationOptions.querySelectorAll('[data-orientation]')) {
   option.addEventListener('click', (event) => {
@@ -201,10 +211,15 @@ for (const option of orientationOptions.querySelectorAll('[data-orientation]')) 
 }
 // A tap anywhere else closes the popover without choosing.
 document.addEventListener('click', (event) => {
-  if (!orientationOptions.hidden && !orientationOptions.contains(event.target)) showOrientation(false);
+  if (orientationOptions.hidden || orientationOptions.contains(event.target)) return;
+  if (state.picker) {
+    if (!event.target.closest('.bar')) send('menu', 'close');
+  } else showOrientation(false);
 });
 document.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape') showOrientation(false);
+  if (event.key !== 'Escape') return;
+  if (state.picker) send('menu', 'close');
+  else showOrientation(false);
 });
 
 window.addEventListener('hashchange', render);

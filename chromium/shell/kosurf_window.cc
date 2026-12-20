@@ -92,7 +92,8 @@ void ReaderWindow::Initialize(const gfx::Size& default_window_size) {
 
   page_keys_ = std::make_unique<PageKeys>(root, this);
   reading_ = std::make_unique<Reading>();
-  article_ = std::make_unique<ArticleMode>();
+  article_ = std::make_unique<ArticleMode>(base::BindOnce(
+      &ReaderWindow::UpdateToolbar, weak_factory_.GetWeakPtr()));
 
   // Orientation: the choice made last time (Auto-rotate by default), then
   // follow the tilt sensor. Read once at startup, like the positions file.
@@ -215,6 +216,8 @@ void ReaderWindow::Layout() {
   if (toolbar_) {
     aura::Window* bar = toolbar_->native_view();
     if (menu_open_) {
+      if (picker_open_)
+        top = std::min(kToolbarHeight, area.height());
       bar->SetBounds(area);
       bar->Show();
     } else if (fullscreen_) {
@@ -230,7 +233,7 @@ void ReaderWindow::Layout() {
   int bottom = area.height();
   if (page_keyboard_) {
     aura::Window* keys = page_keyboard_->native_view();
-    if (page_keyboard_->visible() && !menu_open_) {
+    if (page_keyboard_->visible() && (!menu_open_ || picker_open_)) {
       const int height = std::min(PageKeyboard::kHeight, area.height() - top);
       bottom = area.height() - height;
       keys->SetBounds(gfx::Rect(0, bottom, area.width(), height));
@@ -260,6 +263,7 @@ void ReaderWindow::UpdateToolbar() {
     return;
   Toolbar::State state;
   state.menu_open = menu_open_;
+  state.picker_open = picker_open_;
   state.orientation = std::string(ToString(CurrentOrientationMode()));
   if (content::WebContents* contents = active_contents()) {
     state.title = contents->GetTitle();
@@ -272,11 +276,12 @@ void ReaderWindow::UpdateToolbar() {
   toolbar_->SetState(state);
 }
 
-void ReaderWindow::SetMenuOpen(bool open) {
-  if (menu_open_ == open)
+void ReaderWindow::SetMenuOpen(bool open, bool picker) {
+  if (menu_open_ == open && picker_open_ == picker)
     return;
+  picker_open_ = picker;
   menu_open_ = open;
-  if (open)
+  if (open && !picker)
     reading_->SaveNow();  // You may be about to go elsewhere.
   Layout();
   UpdateToolbar();
@@ -292,6 +297,7 @@ void ReaderWindow::SetFullscreen(bool fullscreen) {
     return;
   fullscreen_ = fullscreen;
   menu_open_ = false;
+  picker_open_ = false;
   Layout();
   UpdateToolbar();
 }
@@ -338,8 +344,8 @@ void ReaderWindow::HandBack(const std::string& reason, const GURL& url) {
     note += "url=" + url.spec() + "\n";
   // Write the note and every reading position to storage, then leave.
   auto [positions_file, positions] = Positions::Get().Snapshot();
-  base::ThreadPool::PostTaskAndReply(
-      FROM_HERE, {base::MayBlock(), base::TaskShutdownBehavior::BLOCK_SHUTDOWN},
+  Positions::StorageRunner()->PostTaskAndReply(
+      FROM_HERE,
       base::BindOnce(
           [](const std::string& note, const base::FilePath& positions_file,
              const std::string& positions) {
@@ -420,8 +426,10 @@ void ReaderWindow::StartCommandScript() {
 void ReaderWindow::OnToolbarCommand(const std::string& command,
                                     const std::string& argument) {
   content::Shell* shell = shells_.empty() ? nullptr : shells_.back().get();
+  if (handing_back_)
+    return;
   if (command == "menu") {
-    SetMenuOpen(argument != "close");
+    SetMenuOpen(argument != "close", argument == "orientation");
     return;
   }
   // Every other command also closes the menu.
@@ -448,9 +456,9 @@ void ReaderWindow::OnToolbarCommand(const std::string& command,
     if (auto mode = OrientationModeFromString(argument)) {
       SetOrientationMode(*mode);
       const std::string name(ToString(*mode));
-      base::ThreadPool::PostTask(
+      UpdateToolbar();
+      Positions::StorageRunner()->PostTask(
           FROM_HERE,
-          {base::MayBlock(), base::TaskShutdownBehavior::BLOCK_SHUTDOWN},
           base::BindOnce(
               [](const std::string& name) {
                 const base::FilePath dir = Positions::DataDir();

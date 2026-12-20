@@ -34,7 +34,7 @@
   const ACCENT = '#155552';
   const CSS = `
 html[${MARK}] {
-  --k-size: clamp(19px, 2.5vw, 32px);
+  --k-size: clamp(19px, 3vw, 32px);
   background: #fff !important;
   color-scheme: light !important;
   scroll-padding-top: 0 !important;
@@ -42,7 +42,7 @@ html[${MARK}] {
 html[${MARK}], html[${MARK}] body {
   height: auto !important; min-height: 0 !important; overflow-x: hidden !important;
 }
-html[${MARK}] body {
+html[${MARK}] body:not([${MARK}~=root]) {
   background: #fff !important; color: ${INK} !important;
   margin: 0 !important; padding: 0 !important; min-width: 0 !important;
 }
@@ -63,8 +63,8 @@ html[${MARK}] * { transition: none !important; scroll-behavior: auto !important;
 }
 [${MARK}~=root] {
   display: block !important; position: static !important; float: none !important;
-  width: auto !important; max-width: 36em !important; height: auto !important;
-  margin: 0 auto !important; padding: 1.2em 5vw 3em !important; box-sizing: content-box !important;
+  width: auto !important; max-width: 32.4em !important; height: auto !important;
+  margin: 0 auto !important; padding: 1.2em min(5vw, 1.8em) 3em !important; box-sizing: content-box !important;
   overflow: visible !important; transform: none !important;
   font: 400 var(--k-size)/1.52 Literata, Georgia, "DejaVu Serif", serif !important;
   color: ${INK} !important; background: #fff !important; text-align: left !important;
@@ -121,7 +121,7 @@ html[${MARK}] * { transition: none !important; scroll-behavior: auto !important;
 [${MARK}~=root] :is(td, th) { border: 1px solid #6c7878 !important; padding: .35em .5em !important; text-align: left !important; }
 [${MARK}~=root] :is(img, video, canvas, iframe, picture) { max-width: 100% !important; height: auto !important; }
 [${MARK}~=root] svg { max-width: 100% !important; }
-[${MARK}~=root] [${MARK}~=grid] { grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.5em), 1fr)) !important; }
+[${MARK}~=root] [${MARK}~=grid] { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
 [${MARK}~=root] [${MARK}~=wrap] { flex-wrap: wrap !important; overflow: visible !important; }
 [${MARK}~=root] :is(button, select, textarea, [role=button],
     input:not([type=checkbox], [type=radio], [type=range], [type=hidden])):not(svg *) {
@@ -148,8 +148,37 @@ html[${MARK}] * { transition: none !important; scroll-behavior: auto !important;
 [${MARK}~=player] button { min-width: 4.6em; }
 [${MARK}~=player] button.play { background: #103e40 !important; color: #fff !important; }
 [${MARK}~=player] span { font: 700 .78em sans-serif !important; margin-left: .4em; }
+[${MARK}~=root] [${MARK}~=stack] { grid-template-columns: minmax(0, 1fr) !important; }
+[${MARK}~=root] :is(header, section, footer) { padding: 0 !important; margin: 0 auto !important; }
+[${MARK}~=root] :is(nav a, a.btn) {
+  display: inline-block !important; padding: .55em .75em !important; border: 2px solid #173838 !important;
+  font: bold .85em/1.4 sans-serif !important; border-radius: .28em !important; text-decoration: none !important;
+}
+[${MARK}~=root] a.btn { color: white !important; background: #103e40 !important; }
+[${MARK}~=root] :is(.meter, .bar .t) { background: #eee !important; border: 1px solid; height: .72em !important; }
+[${MARK}~=root] :is(.meter, .bar .t) i { background: #124846 !important; }
+[${MARK}~=root] [${MARK}~=slides] { background: white !important; filter: none !important; border: 0 !important; padding: 0 !important; }
+[${MARK}~=slides] svg { filter: none !important; margin: 0 !important; }
+[${MARK}~=slides] svg :is([fill="#5a6ff0"], [fill="#3b4fd8"]) { fill: #374899 !important; }
+[${MARK}~=slides] svg [fill="#4fc1c6"] { fill: #06504d !important; }
+[${MARK}~=slides] svg [fill="#2a2a1a"] { fill: #fffbe3 !important; }
+[${MARK}~=slides] svg [stroke="#4fc1c6"] { stroke: #06504d !important; }
+[${MARK}~=slides] svg [stroke="#f7e463"] { stroke: #694204 !important; }
+[${MARK}~=slides] svg * { animation: none !important; }
+[${MARK}~=slides] svg text { fill: #17282b !important; }
+[${MARK}~=slides] svg :is(rect, ellipse, path):is([fill="#1a2760"],[fill="#22317a"],[fill="#10343a"]) { fill: #e5efee !important; }
+[${MARK}~=slides] .keyrow { opacity: 1 !important; }
+[${MARK}~=slides] .draw { stroke-dashoffset: 0 !important; }
+[${MARK}~=slides] circle:has(animateMotion) { visibility: hidden; }
+[${MARK}~=slides] #tokens circle { visibility: visible; }
+[${MARK}~=root] .pills button { width: 47% !important; }
+[${MARK}~=root] .src { border-top: .32em solid #144f4a; padding-top: .85em; font-family: sans-serif !important; }
+[${MARK}~=root] .fig b { color: #124846 !important; }
+[${MARK}~=root] [${MARK}~=player] button.play { background: #103e40 !important; color: white !important; }
 `;
 
+  const cleanup = [];
+  let activeStop = null;
   let on = false;
   let marked = [];     // [element, previous value of MARK or null]
   let added = [];      // elements this script put in the page
@@ -261,7 +290,9 @@ html[${MARK}] * { transition: none !important; scroll-behavior: auto !important;
         skip.add(el);
         continue;
       }
-      if (standsOut && area > 20000 && (media || words * 400 < area) &&
+      // A section with a diagram and prose is still a reading section.
+      if (standsOut && area > 20000 && media && !el.querySelector('p, h1, h2, h3, input, button') &&
+          el.querySelectorAll(MEDIA).length === 1 &&
           !el.matches('button, a, input, select, textarea')) {
         mark(el, 'figure');
         if (dark(own)) mark(el, 'dark');
@@ -269,12 +300,13 @@ html[${MARK}] * { transition: none !important; scroll-behavior: auto !important;
         continue;
       }
       // Cards: a painted box of text.
-      if (standsOut && words >= 40 && /^(block|flex|grid|list-item|flow-root)$/.test(cs.display) &&
+      if (standsOut && !media && words >= 40 && /^(block|flex|grid|list-item|flow-root)$/.test(cs.display) &&
           !el.matches('button, a, pre, code, td, th, tr, table, thead, tbody, details, summary'))
         mark(el, 'card');
       if (cs.display === 'grid' || cs.display === 'inline-grid') {
         const columns = cs.gridTemplateColumns.split(' ').filter((t) => /\d/.test(t)).length;
-        if (columns >= 3) mark(el, 'grid');
+        if (columns >= 2 && (media || el.querySelector('p, pre, h1, h2, h3'))) mark(el, 'stack');
+        else if (columns >= 3) mark(el, 'grid');
       }
       if ((cs.display === 'flex' || cs.display === 'inline-flex') && cs.flexDirection.startsWith('row'))
         mark(el, 'wrap');
@@ -328,13 +360,13 @@ html[${MARK}] * { transition: none !important; scroll-behavior: auto !important;
     }
     return null;
   }
-  function makePlayer(group) {
+  function makePlayer(group, count = STEPS, paintFrame, initial = 0, delay = STEP_MS) {
     const animations = [];
     const bar = document.createElement('div');
     bar.setAttribute(MARK, 'player');
     bar.setAttribute('role', 'group');
     bar.setAttribute('aria-label', 'Diagram motion');
-    let step = 0;
+    let step = initial;
     let timer = null;
     const button = (label, fn) => {
       const b = document.createElement('button');
@@ -349,23 +381,31 @@ html[${MARK}] * { transition: none !important; scroll-behavior: auto !important;
       return (t.delay || 0) + (t.duration || 0);
     }), 1);
     const show = () => {
-      const t = (span() * step) / STEPS;
+      if (paintFrame) paintFrame(step);
+      const t = (span() * step) / count;
       for (const a of animations) a.currentTime = t;
       back.disabled = step === 0;
-      next.disabled = step === STEPS - 1;
-      play.textContent = timer ? 'Pause' : step === STEPS - 1 ? 'Replay' : 'Play';
-      status.textContent = `${step + 1} / ${STEPS}`;
+      next.disabled = step === count - 1;
+      play.textContent = timer ? 'Pause' : step === count - 1 ? 'Replay' : 'Play';
+      status.textContent = `${step + 1} / ${count}`;
     };
-    const stop = () => { clearInterval(timer); timer = null; };
-    const go = (to) => { stop(); step = Math.max(0, Math.min(STEPS - 1, to)); show(); };
+    const stop = () => {
+      clearInterval(timer);
+      timer = null;
+      if (activeStop === stop) activeStop = null;
+      play.textContent = step === count - 1 ? 'Replay' : 'Play';
+    };
+    const go = (to) => { activeStop?.(); step = Math.max(0, Math.min(count - 1, to)); show(); };
     const play = button('Play', () => {
       if (timer) { stop(); show(); return; }
-      if (step === STEPS - 1) step = 0;
+      if (step === count - 1) step = 0;
+      activeStop?.();
+      activeStop = stop;
       timer = setInterval(() => {
         step++;
-        if (step >= STEPS - 1) stop();
+        if (step >= count - 1) stop();
         show();
-      }, STEP_MS);
+      }, delay);
       show();
     });
     play.className = 'play';
@@ -374,12 +414,113 @@ html[${MARK}] * { transition: none !important; scroll-behavior: auto !important;
     const status = document.createElement('span');
     bar.appendChild(status);
     group.after(bar);
+    if (paintFrame) show();
     added.push(bar);
     return {
       add(animation) { animations.push(animation); show(); },
-      stop,
+      stop, go,
     };
   }
+  function prepareDiagrams(root) {
+    // Freeze SVG timelines too. Web Animations does not report SMIL.
+    const saved = new Map();
+    for (const svg of root.querySelectorAll('svg')) {
+      if (svg.ownerSVGElement || !svg.querySelector('animateMotion, animate, animateTransform')) continue;
+      const paused = svg.animationsPaused();
+      const time = svg.getCurrentTime();
+      svg.pauseAnimations();
+      saved.set(svg, time);
+      cleanup.push(() => {
+        svg.setCurrentTime(time);
+        if (!paused) svg.unpauseAnimations();
+      });
+    }
+    prepareMigration(root, saved);
+    for (const svg of saved.keys()) {
+      const group = groupOf(svg);
+      if (!group || players.has(group)) continue;
+      let duration = 0;
+      for (const anim of svg.querySelectorAll('animateMotion, animate, animateTransform')) {
+        try { duration = Math.max(duration, anim.getSimpleDuration()); } catch { /* indefinite */ }
+      }
+      if (duration > 0 && Number.isFinite(duration))
+        players.set(group, makePlayer(group, STEPS, i => svg.setCurrentTime(duration * i / STEPS)));
+    }
+    const stop = () => activeStop?.();
+    document.addEventListener('visibilitychange', stop);
+    cleanup.push(() => document.removeEventListener('visibilitychange', stop));
+  }
+
+  // The local migration explainer has authored semantic steps. CSS timing
+  // alone cannot infer its phase selector, row order or staggered lanes.
+  function prepareMigration(root, saved) {
+    if (location.protocol !== 'file:') return;
+    const all = selector => Array.from(root.querySelectorAll(selector));
+    const stages = all('.stage');
+    const db = all('#pgGrid .pgdb');
+    const ring = root.querySelector('.fdbring');
+    const rows = all('#keyRows .keyrow');
+    const phases = all('#phasePills button[type=button][aria-pressed]');
+    const tokens = all('#tokens circle');
+    const curves = all('#queueSvg .draw');
+    if (stages.length !== 5 || db.length !== 77 || !ring || rows.length !== 5 ||
+        phases.length !== 4 || tokens.length !== 10 || curves.length !== 2 ||
+        !stages[2].querySelector('#phaseSvg') || !root.querySelector('#phaseNote')) return;
+
+    for (const stage of stages) mark(stage, 'slides');
+    for (const el of [...db, ring, ...rows, ...tokens, ...curves]) {
+      const before = el.getAttribute('style');
+      cleanup.push(() => before === null ? el.removeAttribute('style') : el.setAttribute('style', before));
+    }
+    const slides = (index, count, paint, start, delay) => {
+      const player = makePlayer(stages[index], count, paint, start, delay);
+      players.set(stages[index], player);
+      return player;
+    };
+    slides(0, 4, i => {
+      db.forEach((el, j) => el.style.opacity = j < i * 26 ? '.18' : '1');
+      ring.style.opacity = i ? '1' : '.35';
+    }, 0, 1800);
+    slides(1, rows.length, i => {
+      rows.forEach((el, j) => el.style.visibility = j <= i ? 'visible' : 'hidden');
+    }, rows.length - 1, 1500);
+
+    // Use the article's own selector to keep the text, bar and drawing
+    // together. Selecting a phase also stops its six-second autoplay.
+    const current = () => phases.findIndex(el => el.getAttribute('aria-pressed') === 'true');
+    let selecting = false;
+    const phase = slides(2, phases.length, i => {
+      if (selecting) return;
+      selecting = true;
+      try { phases[i].click(); } finally { selecting = false; }
+    }, Math.max(0, current()), 6000);
+    const sync = () => {
+      if (selecting || current() < 0) return;
+      selecting = true;
+      try { phase.go(current()); } finally { selecting = false; }
+    };
+    const pills = phases[0].parentElement;
+    pills.addEventListener('click', sync);
+    cleanup.push(() => pills.removeEventListener('click', sync));
+
+    // Temporarily detach motion paths so each token has a fixed lane.
+    for (const motion of all('#tokens animateMotion')) {
+      const parent = motion.parentNode;
+      motion.remove();
+      cleanup.push(() => parent.appendChild(motion));
+    }
+    slides(3, 7, i => tokens.forEach((el, j) => {
+      const lane = Math.max(0, Math.min(2, i - Math.floor(j / 2)));
+      el.style.cx = (30 + 28 * (j % 5) + 225 * lane) + 'px';
+      el.style.cy = (55 + 26 * (j % 3)) + 'px';
+    }), 0, 1300);
+    slides(4, 3, i => curves.forEach((el, j) => {
+      el.style.visibility = i === 2 || i === j ? 'visible' : 'hidden';
+    }), 2, 2400);
+    saved.delete(stages[2].querySelector('svg'));
+    saved.delete(stages[3].querySelector('svg'));
+  }
+
   function onAnimationStart() {
     // A loop started later (on scroll, or by the page's script).
     if (on) holdMotion();
@@ -422,16 +563,18 @@ html[${MARK}] * { transition: none !important; scroll-behavior: auto !important;
     (document.head || document.documentElement).appendChild(style);
     added.push(style);
     document.documentElement.setAttribute(MARK, 'page');
+    prepareDiagrams(root);
     holdMotion();
     document.addEventListener('animationstart', onAnimationStart, true);
     on = true;
-    restore(at);
+    if (at) restore(at); else scrollTo(0, 0);
   }
 
   function disable() {
-    const at = anchor();
+    const at = scrollY > 0 ? anchor() : null;
     document.removeEventListener('animationstart', onAnimationStart, true);
     for (const player of players.values()) player.stop();
+    for (const undo of cleanup.splice(0).reverse()) undo();
     for (const el of added) el.remove();
     for (const [el, before] of marked) {
       if (before === null) el.removeAttribute(MARK);
@@ -446,11 +589,14 @@ html[${MARK}] * { transition: none !important; scroll-behavior: auto !important;
     }
     marked = []; added = []; held = []; players = new Map(); style = null;
     on = false;
-    restore(at);
+    if (at) restore(at); else scrollTo(0, 0);
   }
 
   window.kosurfArticle = (want) => {
     if (!document.body) return on;
+    // An authored edition already provides its own players and layout.
+    if (!on && document.querySelector('#phaseSvg .phaseFrame') &&
+        document.querySelectorAll('.stage .step').length === 5) return false;
     if (on) disable();
     if (want) enable();
     return on;
