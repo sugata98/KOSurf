@@ -217,6 +217,7 @@ static GMainLoop *loop;
 static const char *home = "/home/kosurf";
 static const char *quit_reason = "exit";
 static int view_h, kb_visible, loading, frames, page_stopped;
+static int asleep;  // the sleep screen is up (see on_sleep)
 static gboolean switching;
 static char *artifact_return;
 static char *retry_uri;
@@ -523,7 +524,7 @@ static int covers_keyboard(int y) {
 static void compose(int y0, int y1) {
   static uint32_t *row;
   static int row_w;
-  if (!canvas || !pagebuf) return;
+  if (!canvas || !pagebuf || asleep) return;
   if (row_w != LW) { free(row); row = malloc((size_t)LW * 4); row_w = LW; }
   if (y0 < 0) y0 = 0;
   if (y1 > LH) y1 = LH;
@@ -757,7 +758,7 @@ static void touch_up(int x, int y) {
 
 // evdev: one finger (slot 0). Touch units go to panel pixels (swap and
 // mirror as KOReader knows the device), then to the reader's orientation.
-static int touch_fd = -1, keys_fd = -1, power_fd = -1;
+static int touch_fd = -1, keys_fd = -1;
 static int slot, down, was_down, raw_x, raw_y;
 static int tmin_x, tmin_y, tw = 1, th = 1, swap_xy, mirror_x, mirror_y;
 
@@ -789,6 +790,7 @@ static gboolean on_touch(gint fd, GIOCondition c, gpointer d) {
     } else if (e->type == EV_KEY && e->code == BTN_TOUCH) {
       down = e->value != 0;
     } else if (e->type == EV_SYN && e->code == SYN_REPORT) {
+      if (asleep) { was_down = 0; continue; }
       int x, y;
       map_touch(&x, &y);
       if (down && !was_down) touch_down(x, y);
@@ -800,9 +802,8 @@ static gboolean on_touch(gint fd, GIOCondition c, gpointer d) {
   return G_SOURCE_CONTINUE;
 }
 
-// Page-turn buttons scroll by a screen; the power button closes KOSurf so
-// KOReader can put the Kobo to sleep (it is not grabbed: the launcher also
-// listens, in case the browser stops responding).
+// Page-turn buttons scroll by a screen. The power button is the launcher's:
+// it puts the Kobo to sleep with KOSurf open (see on_sleep).
 static void sensor_reported(int raw);
 
 static gboolean on_keys(gint fd, GIOCondition c, gpointer d) {
@@ -814,13 +815,10 @@ static gboolean on_keys(gint fd, GIOCondition c, gpointer d) {
       sensor_reported(ev[i].value);
       continue;
     }
-    if (ev[i].type != EV_KEY || ev[i].value != 1) continue;
+    if (ev[i].type != EV_KEY || ev[i].value != 1 || asleep) continue;
     int code = ev[i].code;
     input_feedback();
-    if (code == KEY_POWER) {
-      quit_reason = "sleep";
-      g_main_loop_quit(loop);
-    } else if (menu_open) {
+    if (menu_open) {
       continue;
     } else if (code == KEY_PAGEDOWN || code == 194 || code == KEY_F24) send_key(0xff56);
     else if (code == KEY_PAGEUP || code == 193 || code == KEY_F23) send_key(0xff55);
@@ -871,9 +869,6 @@ static void open_input(void) {
       ioctl(fd, EVIOCGRAB, 1);
       keys_fd = fd;
       g_unix_fd_add(fd, G_IO_IN, on_keys, NULL);
-    } else if (power_fd < 0 && has_bit(key, KEY_POWER)) {
-      power_fd = fd;
-      g_unix_fd_add(fd, G_IO_IN, on_keys, NULL);
     } else {
       close(fd);
     }
@@ -885,7 +880,9 @@ static void open_input(void) {
 
 static gboolean tick(gpointer d) {
   (void)d;
-  if (ek.tick) ek.tick(now_ms());
+  // Asleep, the panel must be left alone: a refresh still running when the
+  // Kobo suspends makes its display controller refuse to sleep.
+  if (ek.tick && !asleep) ek.tick(now_ms());
   return G_SOURCE_CONTINUE;
 }
 
@@ -1295,6 +1292,7 @@ static gboolean sensor_settled(gpointer d) {
 // device. It can report a few ways up while the Kobo turns: wait until it
 // settles, as a rotation costs a full E Ink flash.
 void sensor_reported(int raw) {
+  if (asleep) return;
   int r = raw == 0x18 ? 0 : raw == 0x19 ? 270 : raw == 0x17 ? 180 : raw == 0x1a ? 90 : -1;
   if (r < 0) return;
   pending_sensed = r;
@@ -1472,6 +1470,40 @@ static gboolean on_signal(gpointer d) {
   (void)d;
   g_main_loop_quit(loop);
   return G_SOURCE_REMOVE;
+}
+
+// The launcher (kosurf-wpe-power, as root) puts the Kobo to sleep: SIGUSR1
+// before it suspends, SIGUSR2 once the power button has woken it. Asleep,
+// the screen shows only this, so no page is left on display, and touches,
+// buttons and the tilt sensor are ignored. The page keeps its place and is
+// drawn again on waking.
+static gboolean on_sleep(gpointer d) {
+  (void)d;
+  if (asleep || !canvas) return G_SOURCE_CONTINUE;
+  asleep = 1;
+  target = T_NONE;
+  fill(0, 0, LW, LH, 255);
+  int cy = LH / 2;
+  text_centered(bold, 56, 0, cy - 70, LW, 80, "Sleeping", 0, 255);
+  text_centered(face, 30, 0, cy + 10, LW, 50, "Press the power button to wake", 0x55, 255);
+  text_centered(bold, 26, 0, LH - 120, LW, 50, "KOSurf", 0x88, 255);
+  present(0, 0, LW, LH);
+  if (ek.clean) ek.clean(1);
+  printf("asleep\n");
+  fflush(stdout);
+  return G_SOURCE_CONTINUE;
+}
+
+static gboolean on_wake(gpointer d) {
+  (void)d;
+  if (!asleep) return G_SOURCE_CONTINUE;
+  asleep = 0;
+  compose(0, LH);
+  if (kb_visible && !menu_open) draw_keyboard();
+  if (ek.clean) ek.clean(1);
+  printf("awake\n");
+  fflush(stdout);
+  return G_SOURCE_CONTINUE;
 }
 
 // Keep the filter attached for the entire lifetime of a compatibility view.
@@ -1692,6 +1724,9 @@ static gboolean ui_test_step(gpointer d) {
     case 4: dump_panel("ui-article"); ui_command("article", "off"); break;
     case 5: ui_command("fullscreen", ""); break;
     case 6: dump_panel("ui-fullscreen"); set_fullscreen(0); break;
+    case 7: kill(getpid(), SIGUSR1); break;  // as the launcher does
+    case 8: dump_panel("ui-asleep"); kill(getpid(), SIGUSR2); break;
+    case 9: dump_panel("ui-awake"); break;
     default:
       printf("ui-test: state %s\n", ui_state ? ui_state : "(none)");
       g_main_loop_quit(loop);
@@ -1871,6 +1906,8 @@ int main(int argc, char **argv) {
   loop = g_main_loop_new(NULL, FALSE);
   g_unix_signal_add(SIGTERM, on_signal, NULL);
   g_unix_signal_add(SIGINT, on_signal, NULL);
+  g_unix_signal_add(SIGUSR1, on_sleep, NULL);
+  g_unix_signal_add(SIGUSR2, on_wake, NULL);
   g_timeout_add(100, tick, NULL);
 
   if (bench) {

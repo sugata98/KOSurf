@@ -9,7 +9,7 @@
 # WPE_OUT is a folder made by make-wpe-root.sh. Run on Debian with
 # gcc-arm-linux-gnueabihf, e2fsprogs and gzip. STAGE gets the files to copy
 # to the root of the Kobo's storage:
-#   .adds/kosurf-webkit/   kosurf.sh, kosurf-wpe-guard, engine.img,
+#   .adds/kosurf-webkit/   kosurf.sh, kosurf-wpe-guard, kosurf-wpe-power, engine.img,
 #                          profile-empty.img.gz, licences
 #   .adds/koreader/plugins/kosurf.koplugin/
 set -euo pipefail
@@ -38,9 +38,11 @@ arm-linux-gnueabihf-gcc -O2 -Wall -Wextra -Wno-unused-parameter \
   -l:libwayland-server.so.0 -l:libgobject-2.0.so.0 -l:libglib-2.0.so.0 \
   -l:libgio-2.0.so.0 -l:libfreetype.so.6 -ldl \
   -Wl,-rpath-link="$lib" -Wl,--allow-shlib-undefined -s
-# The guard is static: it runs before the image's C library is in reach.
-arm-linux-gnueabihf-gcc -O2 -Wall -Wextra -Werror -static -s \
-  "$src/wpe/kosurf-wpe-guard.c" -o "$app/kosurf-wpe-guard"
+# The guard and the sleep helper are static: they run outside the image.
+for t in guard power; do
+  arm-linux-gnueabihf-gcc -O2 -Wall -Wextra -Werror -static -s \
+    "$src/wpe/kosurf-wpe-$t.c" -o "$app/kosurf-wpe-$t"
+done
 
 # The engine image: the Debian tree plus KOSurf's own files in /opt/kosurf.
 root="$tmp/root"

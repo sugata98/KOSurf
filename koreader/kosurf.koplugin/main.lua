@@ -3,8 +3,9 @@
 --
 -- KOSurf in KOReader's Tools menu. KOReader hands KOSurf the screen and the
 -- buttons, waits while you browse, and takes them back when KOSurf closes.
--- The power button closes KOSurf too: the Kobo then sleeps as usual and
--- KOSurf reopens on the same page when it wakes.
+-- The power button puts the Kobo to sleep. The WebKit engine stays open and
+-- wakes on its page; the Chromium engine closes, the Kobo sleeps as usual,
+-- and KOSurf reopens on the same page when it wakes.
 
 local Device = require("device")
 local InfoMessage = require("ui/widget/infomessage")
@@ -44,7 +45,8 @@ end
 local function installed(dir)
     return file(dir .. "/kosurf.sh")
         and (file(dir .. "/kosurf")
-             or (file(dir .. "/engine.img") and file(dir .. "/kosurf-wpe-guard")))
+             or (file(dir .. "/engine.img") and file(dir .. "/kosurf-wpe-guard")
+                 and file(dir .. "/kosurf-wpe-power")))
 end
 
 -- The engine to use. Chromium stays the default, so updating doesn't move

@@ -23,7 +23,9 @@ jobs:
         run: |
           sh -n wpe/kosurf.sh
           for f in tools/*.sh; do bash -n "$f"; done
-      - name: WebKit guard builds
+      - name: WebKit guard and sleep helper build
         run: |
-          arm-linux-gnueabihf-gcc -O2 -Wall -Wextra -Werror -static -s \
-            wpe/kosurf-wpe-guard.c -o /tmp/kosurf-wpe-guard
+          for t in guard power; do
+            arm-linux-gnueabihf-gcc -O2 -Wall -Wextra -Werror -static -s \
+              wpe/kosurf-wpe-$t.c -o /tmp/kosurf-wpe-$t
+          done
