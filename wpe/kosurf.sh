@@ -29,7 +29,7 @@ ID=64723
 mkdir -p "$DATA" || exit 125
 rm -f "$DATA/handoff"
 [ -f "$LOG" ] && mv -f "$LOG" "$DATA/kosurf.old.log"
-for f in engine.img kosurf-wpe-guard; do
+for f in engine.img kosurf-wpe-guard kosurf-wpe-power; do
   [ -f "$DIR/$f" ] || { echo "KOSurf: $DIR/$f is missing" >"$LOG"; exit 127; }
 done
 
@@ -47,11 +47,6 @@ browser_pids() { # everything running from the engine image
   for p in /proc/[0-9]*; do
     [ "$(readlink "$p/root" 2>/dev/null)" = "$R" ] && echo "${p#/proc/}"
   done
-}
-stop_browser() {
-  pids=$(browser_pids); [ -n "$pids" ] && kill $pids 2>/dev/null
-  sleep 3
-  pids=$(browser_pids); [ -n "$pids" ] && kill -9 $pids 2>/dev/null
 }
 CPU1=/sys/devices/system/cpu/cpu1/online
 CPU1_WAS=
@@ -98,7 +93,7 @@ PWR=
 for e in /sys/class/input/event*; do
   case "$(cat "$e/device/name")" in
     *[Tt]ouch*|gpio-keys) node "$e/dev" "$R/dev/input/${e##*/}" ;;
-    *pwrkey*) node "$e/dev" "$R/dev/input/${e##*/}"; PWR=/dev/input/${e##*/} ;;
+    *pwrkey*) PWR=/dev/input/${e##*/} ;;  # the launcher's, not the browser's
   esac
 done
 
@@ -128,12 +123,11 @@ fi
 # The Kobo can leave its loopback interface down.
 ifconfig lo 127.0.0.1 up 2>/dev/null || true
 
-# The power button closes KOSurf so KOReader can put the Kobo to sleep. The
-# browser handles it itself; this is the fallback when it does not respond.
+# The power button puts the Kobo to sleep with KOSurf open, and wakes it on
+# the same page. Suspending needs root, so it is done here, beside the
+# browser; Wi-Fi goes off and on with KOReader's own scripts.
 if [ -n "$PWR" ]; then
-  ( dd if="$PWR" of=/dev/null bs=16 count=1 2>/dev/null && sleep 5 &&
-    [ -n "$(browser_pids)" ] && echo "kosurf.sh: power button, stopping" >>"$LOG" &&
-    stop_browser ) &
+  "$DIR/kosurf-wpe-power" "$R" "$PWR" "${KOREADER_DIR:-/mnt/onboard/.adds/koreader}" >>"$LOG" 2>&1 &
   WATCH=$!
 fi
 
