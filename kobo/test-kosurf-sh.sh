@@ -68,6 +68,13 @@ FAKE
 sh "$work/kosurf.sh"; expect "$?" 0 "devtools exit"
 expect "$(wc -l < "$work/runs" | tr -d ' ')" 2 "relaunched once"
 expect "$(grep -c -- '--remote-debugging-port=9222 --foo=1 --bar ' "$work/runs")" 2 "devtools flags"
+# A staged build replaces the program before it starts.
+printf '#!/bin/sh\necho staged >> "%s/runs"\n' "$work" > "$work/kosurf.new"
+chmod +x "$work/kosurf.new"; : > "$work/runs"
+sh "$work/kosurf.sh"; [ -e "$work/kosurf.new" ] && { echo "FAIL staged build left"; fail=1; }
+expect "$(head -n 1 "$work/kosurf")" "#!/bin/sh" "staged build installed"
+expect "$(grep -c staged "$work/kosurf")" 1 "staged build is the new one"
+: > "$work/runs"
 [ -e "$work/relaunch" ] && { echo "FAIL relaunch left"; fail=1; }
 rm "$work/devtools"
 

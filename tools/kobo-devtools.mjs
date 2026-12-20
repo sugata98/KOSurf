@@ -81,6 +81,7 @@ async function main() {
       const seconds = Number(args[0] || 60);
       const browser = await connect((await (await fetch(`${base}/json/version`)).json()).webSocketDebuggerUrl);
       const urls = new Map();
+      const host = (u) => { try { return new URL(u).host || u; } catch { return u || '?'; } };
       const watchSession = async (sessionId) => {
         for (const d of ['Runtime', 'Log', 'Network'])
           await browser.send(`${d}.enable`, {}, sessionId).catch(() => {});
@@ -92,7 +93,7 @@ async function main() {
         const p = m.params || {};
         const where = urls.get(m.sessionId) || '';
         if (m.method === 'Target.attachedToTarget') {
-          urls.set(p.sessionId, new URL(p.targetInfo.url || 'about:blank').host);
+          urls.set(p.sessionId, host(p.targetInfo.url));
           console.log(`[attach] ${p.targetInfo.type} ${p.targetInfo.url.slice(0, 120)}`);
           await watchSession(p.sessionId);
         } else if (m.method === 'Runtime.consoleAPICalled') {
@@ -109,7 +110,7 @@ async function main() {
         }
       });
       const { sessionId } = await browser.send('Target.attachToTarget', { targetId: page.id, flatten: true });
-      urls.set(sessionId, new URL(page.url).host);
+      urls.set(sessionId, host(page.url));
       await watchSession(sessionId);
       console.log(`watching ${page.url} for ${seconds}s`);
       await new Promise((r) => setTimeout(r, seconds * 1000));

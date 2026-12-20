@@ -7,6 +7,7 @@
 #define KOSURF_SHELL_KOSURF_BROWSER_CLIENT_H_
 
 #include <memory>
+#include <string>
 
 #include "content/shell/browser/shell_browser_main_parts.h"
 #include "content/shell/browser/shell_content_browser_client.h"
@@ -37,6 +38,8 @@ class KosurfBrowserClient : public content::ShellContentBrowserClient {
   // content::ContentBrowserClient:
   std::unique_ptr<content::BrowserMainParts> CreateBrowserMainParts(
       bool is_integration_test) override;
+  std::string GetUserAgent() override;
+  blink::UserAgentMetadata GetUserAgentMetadata() override;
 };
 
 }  // namespace kosurf

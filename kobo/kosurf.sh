@@ -123,10 +123,19 @@ cd "${KOSURF_DIR}" || exit 1
 # Kobo. Delete "devtools" to turn all of this off.
 devtools() { [ -f "${KOSURF_DIR}/devtools" ]; }
 
+# The Kobo can leave its loopback interface down, and then nothing on it can
+# reach 127.0.0.1: not the debugging port, not pages served from the device.
+ifconfig lo 127.0.0.1 up 2>/dev/null || true
+
 # Scope the ARM runtime to Chromium and its children only.
 ulimit -c 0
 while :; do
   rm -f "${KOSURF_DIR}/relaunch"
+  # A new build staged as kosurf.new goes in now, while KOSurf is closed.
+  if devtools && [ -f "${KOSURF_DIR}/kosurf.new" ]; then
+    mv -f "${KOSURF_DIR}/kosurf.new" "${KOSURF_DIR}/kosurf" && sync
+    echo "kosurf.sh: installed kosurf.new" >>"${DATA}/kosurf.log"
+  fi
   DEVTOOLS=
   devtools && DEVTOOLS="--remote-debugging-port=9222 $(cat "${KOSURF_DIR}/devtools")"
   # shellcheck disable=SC2086 # DEVTOOLS holds several flags on purpose.
