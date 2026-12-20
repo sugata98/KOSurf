@@ -17,7 +17,13 @@ printf 'rot=%s eink=%s\n' "$KOSURF_ROTATION" "$KOSURF_EINK_LIB" >> "$KOSURF_TEST
 echo "a log line"
 exit "${KOSURF_TEST_EXIT:-0}"
 FAKE
-chmod +x "$work/kosurf"
+# Exercise argument quoting as a normal user. The real supervisor and
+# ownership changes are covered in Linux by tools/test-guard.sh.
+cp "$work/kosurf" "$work/kosurf-guard"
+mkdir "$work/test-bin"
+printf '#!/bin/sh\nexit 0\n' > "$work/test-bin/chown"
+chmod +x "$work/test-bin/chown" "$work/kosurf" "$work/kosurf-guard"
+export PATH="$work/test-bin:$PATH"
 export KOSURF_TEST_ARGS="$work/args" KOSURF_LIBRARY="$work/lib"
 fail=0
 expect() { if [ "$1" != "$2" ]; then echo "FAIL $3: got [$1] want [$2]"; fail=1; fi; }
@@ -33,7 +39,8 @@ expect "$(grep -c pwned "$work/args")" 1 "no expansion"
 expect "$(tail -n 1 "$work/args")" "rot=90 eink=$work/libkosurf-eink.so" "environment"
 expect "$(grep '^--kosurf-rotation=' "$work/args" )" "--kosurf-rotation=90" "rotation flag"
 [ -e "$work/data/handoff" ] && { echo "FAIL stale note kept"; fail=1; }
-expect "$(cat "$work/data/kosurf.log")" "a log line" "log"
+expect "$(tail -n 1 "$work/data/kosurf.log")" "a log line" "log"
+expect "$(head -n 1 "$work/data/kosurf.log")" "profile: this session only" "profile note"
 
 # No address: the library; a bad rotation falls back to 0; the old log is kept.
 KOSURF_ROTATION=45 KOSURF_TEST_NOTE="reason=exit" KOSURF_TEST_EXIT=3 sh "$work/kosurf.sh"

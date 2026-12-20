@@ -31,8 +31,27 @@ if [ ! -x "${KOSURF_DIR}/kosurf" ]; then
   exit 127
 fi
 
-mkdir -p "${DATA}" "${DATA}/profile" "${DATA}/tmp" "${LIBRARY}"
+mkdir -p "${DATA}" "${LIBRARY}"
 rm -f "${DATA}/handoff"
+
+# Platform facts only. These are hints, not proof that a renderer is isolated.
+platform_report() {
+  printf 'kernel=%s\narch=%s\nuid=%s\nutc=%s\n' "$(uname -r)" "$(uname -m)" "$(id -u)" "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  for ns in user pid net mnt; do
+    if [ -L "/proc/self/ns/$ns" ]; then state=present; else state=unknown; fi
+    printf 'namespace_%s=%s\n' "$ns" "$state"
+  done
+  for path in /proc/sys/user/max_user_namespaces /proc/sys/kernel/unprivileged_userns_clone /proc/sys/kernel/seccomp/actions_avail; do
+    if [ -r "$path" ]; then printf '%s=%s\n' "${path##*/}" "$(cat "$path")"; fi
+  done
+  grep -E '^(Seccomp|NoNewPrivs):' /proc/self/status
+  if [ -r /proc/config.gz ] && command -v zcat >/dev/null; then
+    zcat /proc/config.gz | grep -E '^(# )?CONFIG_(NAMESPACES|USER_NS|PID_NS|NET_NS|SECCOMP|SECCOMP_FILTER)(=| is not set)'
+  fi
+}
+if [ ! -f "$DATA/platform-v1.txt" ]; then
+  (umask 077; platform_report >"$DATA/platform-v1.txt" 2>/dev/null)
+fi
 
 # Keep the last run's log for when something goes wrong.
 [ -f "${DATA}/kosurf.log" ] && mv -f "${DATA}/kosurf.log" "${DATA}/kosurf.old.log"
@@ -46,8 +65,51 @@ export KOSURF_EINK_SETTLE_MS="${KOSURF_EINK_SETTLE_MS:-1600}"
 export KOSURF_EINK_FULL_EVERY="${KOSURF_EINK_FULL_EVERY:-5}"
 unset LD_PRELOAD LD_LIBRARY_PATH
 export FONTCONFIG_FILE="${KOSURF_DIR}/fonts/fonts.conf"
-export TMPDIR="${DATA}/tmp"
-export HOME="${DATA}"
+# A private session folder on the stock Linux temporary filesystem.
+SESSION=$(mktemp -d /tmp/kosurf.XXXXXX) || exit 125
+export HOME="$SESSION/browser"
+export TMPDIR="$HOME/tmp"
+PROFILE="$HOME/profile"
+mounted() { grep -qs " $1 " /proc/mounts; }
+cleanup() {
+  if mounted "$PROFILE"; then
+    sync
+    umount "$PROFILE" 2>/dev/null || umount -l "$PROFILE" 2>/dev/null
+  fi
+  # Never delete through a profile that is still mounted.
+  mounted "$PROFILE" || rm -rf "$SESSION"
+}
+trap cleanup EXIT
+mkdir -p "$TMPDIR" "$PROFILE" || exit 125
+for f in orientation article-mode positions.json; do
+  if [ -f "$DATA/$f" ]; then cp "$DATA/$f" "$HOME/$f" || exit 125; fi
+done
+chmod 711 "$SESSION" && chmod 700 "$HOME" &&
+  chown -R 64723:64723 "$HOME" || exit 125
+
+# The saved profile (cookies, sign-ins, site data) lives in a Linux-format
+# image on the Kobo's storage, because that storage is FAT and cannot keep
+# files private to one user. It is mounted only for this session, owned by
+# the browser's own user. Without it the profile lasts one session.
+PROFILE_IMAGE="${DATA}/profile.img"
+if [ ! -e "$PROFILE_IMAGE" ] && [ -f "${KOSURF_DIR}/profile-empty.img.gz" ]; then
+  # First run: unpack the empty image (256 MB) that the package ships.
+  gunzip -c "${KOSURF_DIR}/profile-empty.img.gz" >"${PROFILE_IMAGE}.new" &&
+    mv "${PROFILE_IMAGE}.new" "$PROFILE_IMAGE" || rm -f "${PROFILE_IMAGE}.new"
+fi
+if [ -f "$PROFILE_IMAGE" ] &&
+   mount -t ext4 -o loop,nosuid,nodev,noexec,noatime \
+     "$PROFILE_IMAGE" "$PROFILE" 2>"$SESSION/mount.err" &&
+   chown 64723:64723 "$PROFILE" && chmod 700 "$PROFILE"; then
+  echo "profile: saved" >"${DATA}/kosurf.log"
+else
+  if mounted "$PROFILE"; then umount "$PROFILE" 2>/dev/null; fi
+  { echo "profile: this session only"
+    [ -f "$PROFILE_IMAGE" ] || echo "profile: no ${PROFILE_IMAGE##*/}"
+    cat "$SESSION/mount.err" 2>/dev/null; } >"${DATA}/kosurf.log"
+  mounted "$PROFILE" && exit 125
+  chown 64723:64723 "$PROFILE" || exit 125
+fi
 # Fonts KOSurf ships with, for its own pages and for the web.
 [ -d "${KOSURF_DIR}/fonts" ] && export FONTCONFIG_PATH="${KOSURF_DIR}/fonts"
 
@@ -55,7 +117,7 @@ cd "${KOSURF_DIR}" || exit 1
 
 # Scope the ARM runtime to Chromium and its children only.
 ulimit -c 0
-LD_LIBRARY_PATH="${KOSURF_DIR}/lib" ./kosurf \
+LD_LIBRARY_PATH="${KOSURF_DIR}/lib" ./kosurf-guard \
   --ozone-platform=kosurf --no-zygote --no-sandbox \
   --disable-gpu --in-process-gpu --disable-gpu-compositing \
   --disable-software-rasterizer --disable-dev-shm-usage \
@@ -63,9 +125,9 @@ LD_LIBRARY_PATH="${KOSURF_DIR}/lib" ./kosurf \
   --disable-smooth-scrolling --disable-background-networking \
   --disable-component-update --mute-audio --js-flags=--jitless \
   --enable-features=NetworkServiceInProcess2 --enable-logging=stderr \
-  --disk-cache-size=16777216 --user-data-dir="${DATA}/profile" \
-  --kosurf-data="${DATA}" --kosurf-library="${LIBRARY}" \
-  --kosurf-rotation="${ROTATION}" -- "$@" >"${DATA}/kosurf.log" 2>&1
+  --disk-cache-size=16777216 --user-data-dir="${PROFILE}" \
+  --kosurf-data="${HOME}" --kosurf-library="${LIBRARY}" \
+  --kosurf-rotation="${ROTATION}" -- "$@" >>"${DATA}/kosurf.log" 2>&1
 status=$?
 
 # Make sure positions and the handoff note are on the storage before the

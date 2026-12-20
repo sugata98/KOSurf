@@ -91,3 +91,42 @@ page flashes. Set it to 0 to revert to count-based refreshes. Set
 `KOSURF_EINK_FULL_EVERY` to 0 to disable count-based flashes. Neither option
 disables manual cleanup. The waveform choices are runtime preferences and
 can be changed without rebuilding Chromium.
+
+## Hardened launcher (stock firmware)
+
+KOSurf runs without root on the stock firmware, tested on a Libra Colour
+running firmware 4.46.23852. Build the static ARM helper (kobo/guard.c) with
+the Debian arm-linux-gnueabihf compiler and libc6-dev-armhf-cross;
+tools/package-kobo.sh does this. Run `sh tools/test-guard.sh` as root in a
+disposable ARM Linux container to exercise the filter, the device hand-over
+and, in a privileged container, the saved profile. Run
+`sh kobo/test-kosurf-sh.sh` to test argument handling.
+
+The launcher uses a private directory under /tmp for the session. The
+supervisor (kosurf-guard, still root) temporarily gives GID 64723 access to
+fb0 and input events 0–3, and restores the original groups and modes after
+the browser exits. Unexpected ownership or modes stop the launch. A hard kill
+of the supervisor can interrupt cleanup; restart the reader if the log lacks
+restoration records. No firmware or boot scripts are changed.
+
+The browser runs as UID/GID 64723 with one supplementary group, 3003: Kobo
+kernels come from Android and allow internet sockets only to that group. It
+has no new privileges and a process-wide seccomp deny list. The kernel has
+no namespaces, so Chromium's own sandbox stays off: every page shares the
+browser's identity, its profile and its access to input and readable
+storage. A hostile page cannot gain root, but can reach other sites' data
+inside KOSurf.
+
+The saved profile (cookies, sign-ins, site data) is an ext4 image,
+data/profile.img, because the Kobo's storage is FAT and cannot keep files
+private to one user. On first launch the launcher unpacks the empty image
+the package ships (profile-empty.img.gz, 256 MB once unpacked), then mounts
+it for each session (nosuid, nodev, noexec) owned by the browser's user,
+and unmounts it on exit. If it cannot be mounted, the session gets a
+throwaway profile and the first lines of data/kosurf.log say why. Anyone
+with the Kobo on USB can copy the image, as with any browser profile on a
+computer. Delete data/profile.img to sign out of everything.
+
+The plugin refreshes the article index before launch, since the browser
+cannot write it. Positions, orientation, the Article mode preference and the
+handoff note return to storage on a clean exit.
