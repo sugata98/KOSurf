@@ -48,6 +48,7 @@ html[${MARK}] body:not([${MARK}~=root]) {
   margin: 0 !important; padding: 0 !important; min-width: 0 !important;
 }
 html[${MARK}] * { transition: none !important; scroll-behavior: auto !important; }
+[${MARK}~=sampled] { opacity: 0 !important; }
 [${MARK}~=off] { display: none !important; }
 [${MARK}~=chain] {
   display: block !important; position: static !important; transform: none !important;
@@ -421,6 +422,119 @@ html[${MARK}] * { transition: none !important; scroll-behavior: auto !important;
       stop,
     };
   }
+  // The page owns its JS event loop. Sample the painted result instead of
+  // replacing its timers, altering simulation state or firing synthetic taps.
+  function watchDrawings(root) {
+    const seen = new WeakSet();
+    let budget = 4000000; // RGBA pixels, including playback surfaces.
+    const sample = canvas => {
+      if (!canvas.isConnected || !on || canvas.width === 0 || canvas.height === 0) return;
+      const group = groupOf(canvas);
+      if (!group || players.has(group)) return;
+      const scale = Math.min(1, Math.sqrt(Math.min(320000, budget / (STEPS + 1)) /
+          (canvas.width * canvas.height)));
+      const width = Math.floor(canvas.width * scale);
+      const height = Math.floor(canvas.height * scale);
+      if (width < 100 || height < 40) return;
+      const cost = width * height * (STEPS + 1);
+      budget -= cost;
+      const frames = [];
+      const probe = document.createElement('canvas');
+      probe.width = 48;
+      probe.height = 32;
+      const ctx = probe.getContext('2d', { willReadFrequently: true });
+      let previous;
+      let changed = false;
+      let timer;
+      const capture = () => {
+        if (!canvas.isConnected || !on) return cancel();
+        if (document.hidden) return;
+        const frame = document.createElement('canvas');
+        frame.width = width;
+        frame.height = height;
+        try {
+          frame.getContext('2d').drawImage(canvas, 0, 0, width, height);
+          ctx.clearRect(0, 0, 48, 32);
+          ctx.drawImage(frame, 0, 0, 48, 32);
+          const pixels = ctx.getImageData(0, 0, 48, 32).data;
+          if (previous && !changed)
+            changed = pixels.some((v, i) => Math.abs(v - previous[i]) > 3);
+          previous = pixels;
+        } catch { return cancel(); } // Protected or unreadable drawing.
+        frames.push(frame);
+        if (frames.length < STEPS) return;
+        clearInterval(timer);
+        if (!changed || players.has(group)) return cancel();
+
+        // Keep the live canvas in place for layout, pointer events and scripts.
+        const view = document.createElement('canvas');
+        view.width = width;
+        view.height = height;
+        view.setAttribute(MARK, 'preview');
+        view.setAttribute('aria-hidden', 'true');
+        view.style.cssText = 'position:absolute!important;pointer-events:none!important;' +
+            'margin:0!important;max-width:none!important;z-index:1';
+        canvas.after(view);
+        added.push(view);
+        const align = () => {
+          const box = canvas.getBoundingClientRect();
+          const parent = view.offsetParent;
+          if (!parent) return;
+          const base = parent.getBoundingClientRect();
+          const body = parent === document.body && getComputedStyle(parent).position === 'static';
+          view.style.left = (body ? box.left + scrollX :
+              box.left - base.left - parent.clientLeft + parent.scrollLeft) + 'px';
+          view.style.top = (body ? box.top + scrollY :
+              box.top - base.top - parent.clientTop + parent.scrollTop) + 'px';
+          view.style.setProperty('width', box.width + 'px', 'important');
+          view.style.setProperty('height', box.height + 'px', 'important');
+        };
+        mark(canvas, 'sampled');
+        const player = makePlayer(group);
+        players.set(group, player);
+        const output = view.getContext('2d');
+        player.track(progress => {
+          output.clearRect(0, 0, width, height);
+          output.drawImage(frames[Math.round(progress * STEPS)], 0, 0);
+        });
+        const resize = new ResizeObserver(align);
+        resize.observe(canvas);
+        resize.observe(root);
+        align();
+        cleanup.push(() => resize.disconnect());
+      };
+      function cancel() {
+        clearInterval(timer);
+        budget += cost;
+        frames.length = 0;
+      }
+      timer = setInterval(capture, STEP_MS);
+      cleanup.push(cancel);
+      capture();
+    };
+    const visible = new IntersectionObserver(entries => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting || !on) continue;
+        visible.unobserve(entry.target);
+        sample(entry.target);
+      }
+    });
+    const scan = () => {
+      if (!on || document.hidden) return;
+      if (protectedPage()) { disable(); return; }
+      // Element.animate() does not dispatch a CSS animationstart event.
+      if (document.getAnimations().some(a => a.playState === 'running')) holdMotion();
+      for (const canvas of root.querySelectorAll('canvas')) {
+        if (seen.has(canvas) || has(canvas, 'preview')) continue;
+        seen.add(canvas);
+        visible.observe(canvas);
+      }
+    };
+    const poll = setInterval(scan, 1200);
+    cleanup.push(() => { clearInterval(poll); visible.disconnect(); });
+    scan();
+  }
+
   function prepareDiagrams(root) {
     // Freeze SVG timelines too. Web Animations does not report SMIL.
     const saved = new WeakSet();
@@ -452,6 +566,7 @@ html[${MARK}] * { transition: none !important; scroll-behavior: auto !important;
     // Some artifacts mount their drawings after the initial document load.
     const observer = new MutationObserver(records => {
       if (!on) return;
+      if (protectedPage()) { disable(); return; }
       for (const record of records) {
         for (const el of record.addedNodes) {
           if (el.nodeType !== 1 || el.closest(`[${MARK}~=player]`)) continue;
@@ -464,7 +579,8 @@ html[${MARK}] * { transition: none !important; scroll-behavior: auto !important;
         }
       }
     });
-    observer.observe(root, { childList: true, subtree: true });
+    observer.observe(document.body, { childList: true, subtree: true, attributes: true,
+      attributeFilter: ['type', 'autocomplete', 'src'] });
     cleanup.push(() => observer.disconnect());
     const stop = () => activeStop?.();
     document.addEventListener('visibilitychange', stop);
@@ -493,6 +609,22 @@ html[${MARK}] * { transition: none !important; scroll-behavior: auto !important;
     scrollBy(0, at.el.getBoundingClientRect().top - Math.max(0, at.offset));
   }
 
+  // Never reflow authentication UI, including forms mounted by a SPA.
+  const credentials = 'input[type=password], input[autocomplete~=username], ' +
+      'input[autocomplete~=one-time-code], input[autocomplete~=current-password], ' +
+      'input[autocomplete~=new-password]';
+  function protectedPage() {
+    const host = location.hostname;
+    return host === 'accounts.google.com' || host === 'challenges.cloudflare.com' ||
+        ((host === 'claude.ai' || host === 'www.claude.ai') &&
+         !location.pathname.startsWith('/public/artifacts/')) ||
+        !!document.querySelector('iframe[src*="challenges.cloudflare.com"], .cf-turnstile, ' +
+            '#challenge-form, #challenge-running, script[src*="/cdn-cgi/challenge-platform/"]') ||
+        /^(Just a moment|Performing security verification|Security verification)/i.test(document.title) ||
+        /(?:^|\/)(?:log-?in|sign-?in|oauth2?|authorize|auth|sso)(?:\/|$)/i.test(location.pathname) ||
+        !!document.querySelector(credentials);
+  }
+
   function enable() {
     const at = scrollY > 0 ? anchor() : null;
     const root = findRoot();
@@ -517,6 +649,7 @@ html[${MARK}] * { transition: none !important; scroll-behavior: auto !important;
     holdMotion();
     document.addEventListener('animationstart', onAnimationStart, true);
     on = true;
+    watchDrawings(root);
     if (at) restore(at); else scrollTo(0, 0);
   }
 
@@ -545,7 +678,7 @@ html[${MARK}] * { transition: none !important; scroll-behavior: auto !important;
   window.kosurfArticle = (want) => {
     if (!document.body) return on;
     if (on) disable();
-    if (want) enable();
+    if (want && !protectedPage()) enable();
     return on;
   };
 })();

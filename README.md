@@ -20,10 +20,19 @@ The screen refreshes once the rotated page has settled.
 **Article Mode** enlarges type and stacks prose and diagrams into a
 reading column. It samples supported CSS, Web Animations and SVG timelines
 in eight steps. Play runs twice, then holds the last step. Back and Next
-let you inspect individual steps. The article’s original interactive
-controls remain available. The converter does not interpret arbitrary
-JavaScript timers, canvas render loops or the meaning of diagram stages.
-Toggle Article Mode off to return to the original layout.
+let you inspect individual steps. KOSurf also checks for
+late JavaScript Web Animations and samples visible canvas drawings for
+5.6 seconds. Changing canvases get an eight-frame replay. Static or
+unreadable canvases stay live. Sampling is limited to four million
+pixels per page. The underlying scripts still run and the preview may
+miss later changes. Toggle Article Mode off for live interaction.
+
+Article Mode leaves recognized login and verification screens alone.
+On claude.ai it only attempts public artifact paths. This cannot guarantee
+Google or Cloudflare compatibility. Export a trusted standalone HTML
+artifact from your signed-in browser and copy it to the Kobo's
+`kosurf/` folder for local reading. Cross-origin frames, arbitrary
+DOM timers and WebGL scenes may need the original browser.
 
 The launcher waits 1.6 seconds after a large repaint before requesting a
 full refresh. The automatic page threshold is 75% of the screen. Use
