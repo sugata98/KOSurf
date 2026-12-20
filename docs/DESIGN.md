@@ -16,7 +16,7 @@ FBInk's documentation and KOReader's documentation.
   1264×1680, 32-bit armhf userspace); other Kobos second.
 - Chromium: a pinned stable release, built as `content_shell`-based browser for
   `target_cpu = "arm"`, `arm_float_abi = "hard"`, software compositing only.
-- Runs with `--jitless` and `--disable-gpu`.
+- Runs with `--disable-gpu`. JavaScript keeps its JIT compiler (and so WebAssembly), which bot checks such as Cloudflare's may need.
 
 ## Components and build order
 

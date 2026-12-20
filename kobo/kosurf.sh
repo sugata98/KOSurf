@@ -123,7 +123,7 @@ LD_LIBRARY_PATH="${KOSURF_DIR}/lib" ./kosurf-guard \
   --disable-software-rasterizer --disable-dev-shm-usage \
   --enable-low-end-device-mode --renderer-process-limit=2 \
   --disable-smooth-scrolling --disable-background-networking \
-  --disable-component-update --mute-audio --js-flags=--jitless \
+  --disable-component-update --mute-audio \
   --enable-features=NetworkServiceInProcess2 --enable-logging=stderr \
   --disk-cache-size=16777216 --user-data-dir="${PROFILE}" \
   --kosurf-data="${HOME}" --kosurf-library="${LIBRARY}" \
