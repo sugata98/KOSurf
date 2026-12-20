@@ -152,10 +152,10 @@ function erase() {
 }
 
 const addressKeys = kosurfKeyboard(keyboard, [...KOSURF_KEY_ROWS,
-  [{key: 'hide', label: 'Hide', cls: 'label'}, {key: '.com', cls: 'wide label'},
-   '/', '.', {key: 'symbols', label: '#+=', cls: 'label'},
-       {key: ' ', label: 'Space', cls: 'wide label'},
-   {key: 'open', label: 'Open', cls: 'wide label open'}]],
+  [{key: 'symbols', label: '#+=', cls: 'wide label'},
+   {key: 'hide', label: 'Hide', cls: 'label'}, '/',
+   {key: ' ', label: 'Space', cls: 'space label'}, '.',
+   {key: '.com', cls: 'label'}, {key: 'open', label: 'Open', cls: 'wide label open'}]],
   (key, text) => {
     if (key === 'char') insert(text);
     else if (key === 'delete') erase();

@@ -14,8 +14,8 @@
 window.kosurfKeyboard = function(container, rows, onKey) {
   let shift = false;
   let symbols = false;
-  const letters = 'qwertyuiopasdfghjkl-zxcvbnm';
-  const marks = ':/?#&=%_+@!$*()[];~\',.<>|^"';
+  const letters = 'qwertyuiopasdfghjklzxcvbnm90';
+  const marks = ':/?#&=%_+@!$*()[];-\',.<>|^"~';
   function setSymbols(on) {
     setShift(false);
     symbols = on;
@@ -87,7 +87,7 @@ window.kosurfKeyboard = function(container, rows, onKey) {
 window.KOSURF_KEY_ROWS = [
   '1234567890'.split(''),
   'qwertyuiop'.split(''),
-  'asdfghjkl-'.split(''),
-  [{key: 'shift', label: 'Shift', cls: 'label'}, ...'zxcvbnm'.split(''),
+  'asdfghjkl'.split(''),
+  [{key: 'shift', label: 'Shift', cls: 'wide label'}, ...'zxcvbnm'.split(''),
    {key: 'delete', label: 'Delete', cls: 'wide label'}],
 ];

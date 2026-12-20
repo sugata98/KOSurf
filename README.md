@@ -17,13 +17,18 @@ Open **Tools → KOSurf → Library** in KOReader. Use the rotation icon beside
 the three dots to choose **Auto-rotate**, **Portrait** or **Landscape**.
 The screen refreshes once the rotated page has settled.
 
-**Article Mode** changes typography, stacks text beside diagrams into one
-column and adds controls for supported CSS and SVG animations. Toggle it
-off for the original layout. JavaScript timers and canvas drawings generally
-need author support. The local Postgres to FoundationDB example has specific
-steps for its five figures. Selecting a migration phase pauses that article’s
-own automatic cycling until reload. The prepared Kobo edition keeps its own
-controls.
+**Article Mode** enlarges type and stacks prose and diagrams into a
+reading column. It samples supported CSS, Web Animations and SVG timelines
+in eight steps. Play runs twice, then holds the last step. Back and Next
+let you inspect individual steps. The article’s original interactive
+controls remain available. The converter does not interpret arbitrary
+JavaScript timers, canvas render loops or the meaning of diagram stages.
+Toggle Article Mode off to return to the original layout.
+
+The launcher waits 1.6 seconds after a large repaint before requesting a
+full refresh. The automatic page threshold is 75% of the screen. Use
+Clear ghosting when needed. The address and page keyboards share a fixed
+bottom layout with staggered letters and a three-key spacebar.
 
 Unplug before sleep. While charging on MediaTek Kobos, pressing power in
 KOSurf returns to KOReader and skips the sleep request. Use Continue to

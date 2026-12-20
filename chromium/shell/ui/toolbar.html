@@ -87,6 +87,10 @@
   .go input:focus { outline: 4px solid var(--ink); outline-offset: 0; }
   .go button { border-radius: 18px; padding: 0 32px; border: var(--line) solid var(--ink); font-weight: 700; }
   body.typing .menu ul, body.typing .menu .about { display: none; }
+  body.typing .keyboard {
+    position: fixed; inset: auto 0 0; background: var(--paper);
+    padding: 16px var(--margin); border-top: var(--line) solid var(--ink);
+  }
   body.typing .go .field { grid-template-columns: 1fr; }
   body.typing .go .field button { display: none; }
   .menu ul { list-style: none; margin: 0; padding: 0; }
