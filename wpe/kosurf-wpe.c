@@ -864,7 +864,10 @@ static void open_input(void) {
       g_unix_fd_add(fd, G_IO_IN, on_touch, NULL);
       printf("touch: %s %dx%d swap=%d mirror=%d,%d\n", name, tw, th, swap_xy,
              mirror_x, mirror_y);
-    } else if (keys_fd < 0 && has_bit(key, KEY_PAGEDOWN)) {
+    } else if (keys_fd < 0 && (has_bit(key, KEY_PAGEDOWN) || has_bit(key, KEY_F23) ||
+                               has_bit(key, KEY_F24) || !strcmp(name, "gpio-keys"))) {
+      // The page buttons (F23/F24 on the Libra Colour); the tilt sensor
+      // reports through the same device.
       ioctl(fd, EVIOCGRAB, 1);
       keys_fd = fd;
       g_unix_fd_add(fd, G_IO_IN, on_keys, NULL);
@@ -1056,21 +1059,72 @@ static char *read_setting(const char *name) {
   return g_strstrip(value);
 }
 
-// Article mode applies to web pages and the demo articles, not to KOSurf's
-// own pages or the artifact viewer (its content is another site's frame).
+// Article mode applies to web pages, artifacts and the demo articles, not
+// to KOSurf's own pages.
 static int article_applies(const char *uri) {
-  return uri && !artifact_mode &&
+  return uri &&
       (g_str_has_prefix(uri, "https://") || g_str_has_prefix(uri, "http://") ||
        g_str_has_prefix(uri, "file://" ENGINE_DIR "/articles/"));
 }
 
+// ui/article.js goes into each page as a user script in KOSurf's isolated
+// world, with the reader's choice at the time. An artifact's content is in a
+// frame from another site, which only a user script can reach: there the
+// script goes into every frame, the artifact viewer's own page is left as it
+// is, and switching later is a message passed down the frames. Messages
+// carry a token only KOSurf knows, so the page cannot switch the format.
+static WebKitUserContentManager *page_content;
+static WebKitUserScript *article_user_script;
+static char article_token[33];
+
+static void install_article_script(void) {
+  if (!article_script || !page_content) return;
+  if (article_user_script) {
+    webkit_user_content_manager_remove_script(page_content, article_user_script);
+    g_clear_pointer(&article_user_script, webkit_user_script_unref);
+  }
+  if (!article_token[0])
+    for (int i = 0; i < 32; i++) article_token[i] = "0123456789abcdef"[g_random_int_range(0, 16)];
+  g_autofree char *js = g_strdup_printf(
+      "%s\n;(() => {\n"
+      "  const token = '%s', frames = %s;\n"
+      "  const ok = /^https?:$/.test(location.protocol) ||\n"
+      "      location.href.startsWith('file://" ENGINE_DIR "/articles/');\n"
+      "  const own = !frames || window !== top;\n"
+      "  window.kosurfArticleSet = (on) => {\n"
+      "    if (ok && own) window.kosurfArticle(on);\n"
+      "    for (const f of document.querySelectorAll('iframe'))\n"
+      "      try { f.contentWindow.postMessage({kosurfArticle: token, on}, '*'); } catch (e) {}\n"
+      "  };\n"
+      "  window.addEventListener('message', (e) => {\n"
+      "    if (e.data && e.data.kosurfArticle === token) window.kosurfArticleSet(!!e.data.on);\n"
+      "  });\n"
+      "  if (%s && ok && own) window.kosurfArticle(true);\n"
+      "})();",
+      article_script, article_token, artifact_mode ? "true" : "false",
+      article_on ? "true" : "false");
+  article_user_script = webkit_user_script_new_for_world(js,
+      artifact_mode ? WEBKIT_USER_CONTENT_INJECT_ALL_FRAMES : WEBKIT_USER_CONTENT_INJECT_TOP_FRAME,
+      WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_END, "kosurf-article", NULL, NULL);
+  webkit_user_content_manager_add_script(page_content, article_user_script);
+}
+
+static void article_applied(GObject *o, GAsyncResult *r, gpointer d) {
+  (void)d;
+  g_autoptr(GError) error = NULL;
+  JSCValue *v = webkit_web_view_evaluate_javascript_finish(WEBKIT_WEB_VIEW(o), r, &error);
+  g_autofree char *s = v ? jsc_value_to_string(v) : NULL;
+  if (v) g_object_unref(v);
+  printf("article: %s\n", s ? s : error ? error->message : "?");
+}
+
 static void apply_article(int on) {
   if (!article_script || !article_applies(webkit_web_view_get_uri(view))) return;
-  // The script defines kosurfArticle once per page and keeps its state in
-  // KOSurf's isolated world; running it again only makes the call.
-  g_autofree char *js = g_strconcat(article_script,
-      on ? "\n;window.kosurfArticle(true);" : "\n;window.kosurfArticle(false);", NULL);
-  webkit_web_view_evaluate_javascript(view, js, -1, "kosurf-article", NULL, NULL, NULL, NULL);
+  install_article_script();  // for pages and frames that load from now on
+  webkit_web_view_evaluate_javascript(view,
+      on ? "typeof window.kosurfArticleSet == 'function' ? (window.kosurfArticleSet(true), 'on') : 'no script'"
+         : "typeof window.kosurfArticleSet == 'function' ? (window.kosurfArticleSet(false), 'off') : 'no script'",
+      -1, "kosurf-article", NULL, NULL, article_applied, NULL);
 }
 
 static void add_param(GString *s, const char *key, const char *value) {
@@ -1330,7 +1384,11 @@ static void on_load(WebKitWebView *v, WebKitLoadEvent ev, gpointer d) {
   if (ev == WEBKIT_LOAD_STARTED || ev == WEBKIT_LOAD_FINISHED) {
     printf("%lld load %s\n", now_ms(), loading ? "started" : "finished");
   }
-  if (ev == WEBKIT_LOAD_FINISHED && article_on) apply_article(1);
+  // Once everything has loaded, set it again over what arrived late.
+  if (ev == WEBKIT_LOAD_FINISHED && article_on && article_script &&
+      article_applies(webkit_web_view_get_uri(view)))
+    webkit_web_view_evaluate_javascript(view, "window.kosurfArticleSet && window.kosurfArticleSet(true)",
+                                        -1, "kosurf-article", NULL, NULL, NULL, NULL);
   ui_update();
 }
 
@@ -1704,6 +1762,8 @@ int main(int argc, char **argv) {
   g_signal_connect(view, "web-process-terminated", G_CALLBACK(on_crash), NULL);
   g_signal_connect(view, "notify::uri", G_CALLBACK(on_uri), NULL);
   g_signal_connect(view, "notify::title", G_CALLBACK(on_title), NULL);
+  page_content = content;
+  install_article_script();
 
   // The toolbar: KOSurf's own page, at scale 1, sharing the page's network
   // session (it makes no requests) and web context.
