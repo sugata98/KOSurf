@@ -9,6 +9,8 @@
 local Launcher = {}
 
 Launcher.DEFAULT_DIR = "/mnt/onboard/.adds/kosurf"
+-- KOSurf built on WebKit, installed beside the Chromium build.
+Launcher.WEBKIT_DIR = "/mnt/onboard/.adds/kosurf-webkit"
 
 -- One shell word, whatever the text holds.
 function Launcher.quote(text)
