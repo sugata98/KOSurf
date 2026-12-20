@@ -9,6 +9,9 @@
 local Launcher = {}
 
 Launcher.DEFAULT_DIR = "/mnt/onboard/.adds/kosurf"
+-- kosurf.sh (WebKit) when it gives up switching to or from the artifact
+-- view: browsing had started, unlike the guard's refusal (125).
+Launcher.SWITCH_FAILED = 3
 -- KOSurf built on WebKit, installed beside the Chromium build.
 Launcher.WEBKIT_DIR = "/mnt/onboard/.adds/kosurf-webkit"
 
