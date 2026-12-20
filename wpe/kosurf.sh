@@ -171,20 +171,11 @@ while :; do
 done
 echo "kosurf.sh: exit $status" >>"$LOG"
 
-# The note for the KOReader plugin, from a session that ended normally: a
-# small regular file only, never a link. Every engine process is gone
-# before it is checked, so nothing can swap it between the check and the
-# copy, and the copy reads no more than the size checked.
+# The note for the KOReader plugin, from a session that ended normally. The
+# browser's user owns the folder it is in, so the guard copies it: opened
+# once without following links, checked and read from that one descriptor.
 if [ "$status" -eq 0 ]; then
-  for i in 1 2 3 4 5; do
-    pids=$(browser_pids); [ -z "$pids" ] && break
-    kill -9 $pids 2>/dev/null; sleep 1
-  done
-  h=$R/home/kosurf/handoff
-  if [ -z "$(browser_pids)" ] && [ -f "$h" ] && [ ! -L "$h" ] &&
-     [ "$(wc -c <"$h")" -le 8192 ]; then
-    head -c 8192 <"$h" >"$DATA/handoff.new" && mv -f "$DATA/handoff.new" "$DATA/handoff"
-  fi
+  "$DIR/kosurf-wpe-guard" --copy-handoff "$R/home/kosurf/handoff" "$DATA/handoff" >>"$LOG" 2>&1
 fi
 cleanup
 trap - EXIT

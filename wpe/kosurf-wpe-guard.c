@@ -5,6 +5,7 @@
 // once the engine image is mounted at ROOT:
 //
 //   kosurf-wpe-guard ROOT [address | --resume | --ui-test [address]]
+//   kosurf-wpe-guard --copy-handoff FROM TO
 //
 // Confines the browser to ROOT (chroot), drops to KOSurf's own user with the
 // internet group as its only extra group, blocks system calls a browser has
@@ -15,6 +16,7 @@
 #define _GNU_SOURCE
 #include <dirent.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <grp.h>
 #include <linux/audit.h>
 #include <linux/filter.h>
@@ -83,7 +85,45 @@ static int failure(const char *step) {
   return 125;
 }
 
+// The browser's note for KOReader (data/handoff), copied out of its profile
+// by root after the session. The browser's user owns that folder, so the
+// file is opened once, never through a link, checked on the open descriptor
+// and read only from it: nothing swapped in after the check can be read.
+#define HANDOFF_MAX 8192
+
+static int copy_handoff(const char *from, const char *to) {
+  int in = open(from, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_NOCTTY | O_CLOEXEC);
+  if (in < 0) return errno == ENOENT ? 0 : failure("open handoff");
+  struct stat st;
+  if (fstat(in, &st) || !S_ISREG(st.st_mode) || st.st_size > HANDOFF_MAX) {
+    close(in);
+    return failure("handoff is not a small regular file");
+  }
+  char buf[HANDOFF_MAX];
+  size_t n = 0;
+  for (;;) {
+    ssize_t r = read(in, buf + n, sizeof buf - n);
+    if (r < 0 && errno == EINTR) continue;
+    if (r < 0) { close(in); return failure("read handoff"); }
+    if (r == 0 || (n += (size_t)r) == sizeof buf) break;
+  }
+  close(in);
+  char tmp[4096];
+  if (snprintf(tmp, sizeof tmp, "%s.new", to) >= (int)sizeof tmp) return failure("handoff path");
+  unlink(tmp);
+  int out = open(tmp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0644);
+  if (out < 0) return failure("create handoff copy");
+  int ok = write(out, buf, n) == (ssize_t)n;
+  ok = !close(out) && ok;
+  if (!ok || rename(tmp, to)) {
+    unlink(tmp);
+    return failure("write handoff copy");
+  }
+  return 0;
+}
+
 int main(int argc, char **argv) {
+  if (argc == 4 && !strcmp(argv[1], "--copy-handoff")) return copy_handoff(argv[2], argv[3]);
   // ROOT, then nothing, an address, --resume, or --ui-test with an address.
   int uitest = argc == 4 && !strcmp(argv[2], "--ui-test");
   if (argc < 2 || argc > 4 || (argc == 4 && !uitest)) return failure("usage");
