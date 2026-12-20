@@ -35,6 +35,7 @@ source_set("shell") {
   public_deps = [
     ":ui",
     "//base",
+    "//components/embedder_support:user_agent",
     "//content/public/app",
     "//content/public/browser",
     "//content/public/common",
