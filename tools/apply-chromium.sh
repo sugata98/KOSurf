@@ -8,7 +8,7 @@
 #
 # The Ozone platform and the reader shell are added as new directories; the
 # platform is registered through the ozone_extra_path GN arg and pulls in the
-# shell, so no Chromium file is modified by this step.
+# shell. The ARM file lock patch updates base/files/file_posix.cc.
 # Re-running replaces the previous copy.
 set -euo pipefail
 
@@ -16,6 +16,14 @@ src=${1:?usage: apply-chromium.sh <chromium/src>}
 here=$(cd "$(dirname "$0")/.." && pwd)
 
 [ -f "$src/ui/ozone/BUILD.gn" ] || { echo "not a Chromium checkout: $src" >&2; exit 1; }
+
+patch="$here/chromium/patches/arm-file-lock.patch"
+if git -C "$src" apply --check --reverse "$patch" 2>/dev/null; then
+  echo "kosurf: ARM file lock patch already applied"
+else
+  git -C "$src" apply --check "$patch"
+  git -C "$src" apply "$patch"
+fi
 
 dest="$src/ui/ozone/platform/kosurf"
 rm -rf "$dest"

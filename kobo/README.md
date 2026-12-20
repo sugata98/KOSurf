@@ -146,3 +146,23 @@ the Kobo over Wi-Fi, so a change can be installed and checked without USB.
 
 The SSH server runs as root: turn it off and delete the `devtools` file when
 you are done.
+
+## Verify database locking on ARM
+
+Run `tools/apply-chromium.sh` before building. The script applies
+`chromium/patches/arm-file-lock.patch` once and stops on incompatible source.
+On the Libra Colour the previous binary sent invalid negative offsets to
+the kernel for whole-file LevelDB locks. Chromium then repeatedly tried
+to repair web storage. The ARM Linux patch passes an initialized flock64
+to the matching kernel interface for both locking and unlocking.
+
+For a running browser with a saved profile and a single session directory,
+run this check from the repository through your existing Kobo SSH connection.
+
+```sh
+ssh kobo 'sh -s -- /tmp/kosurf.*/browser/profile /mnt/onboard/.adds/kosurf/data/kosurf.log' < tools/check-profile-locks.sh
+```
+
+Exit 0 indicates no logged lock errors and an initialized LevelDB. Exit 1
+means lock errors were recorded. Exit 2 means the check was inconclusive.
+This checks local storage only. Website verification is a separate test.
