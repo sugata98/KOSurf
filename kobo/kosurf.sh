@@ -115,6 +115,12 @@ fi
 
 cd "${KOSURF_DIR}" || exit 1
 
+# Developer switch: with a file named "devtools" next to this script,
+# Chromium's remote debugging listens on the Kobo itself (127.0.0.1 only),
+# for use through an SSH tunnel. Delete the file to turn it off.
+DEVTOOLS=
+[ -f "${KOSURF_DIR}/devtools" ] && DEVTOOLS=--remote-debugging-port=9222
+
 # Scope the ARM runtime to Chromium and its children only.
 ulimit -c 0
 LD_LIBRARY_PATH="${KOSURF_DIR}/lib" ./kosurf-guard \
@@ -125,7 +131,7 @@ LD_LIBRARY_PATH="${KOSURF_DIR}/lib" ./kosurf-guard \
   --disable-smooth-scrolling --disable-background-networking \
   --disable-component-update --mute-audio \
   --enable-features=NetworkServiceInProcess2 --enable-logging=stderr \
-  --disk-cache-size=16777216 --user-data-dir="${PROFILE}" \
+  --disk-cache-size=16777216 --user-data-dir="${PROFILE}" ${DEVTOOLS} \
   --kosurf-data="${HOME}" --kosurf-library="${LIBRARY}" \
   --kosurf-rotation="${ROTATION}" -- "$@" >>"${DATA}/kosurf.log" 2>&1
 status=$?
