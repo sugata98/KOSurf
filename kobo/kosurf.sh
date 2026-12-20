@@ -138,9 +138,19 @@ devtools() { [ -f "${KOSURF_DIR}/devtools" ]; }
 # reach 127.0.0.1: not the debugging port, not pages served from the device.
 ifconfig lo 127.0.0.1 up 2>/dev/null || true
 
-# The screen is drawn in software. GL exists only so pages can use WebGL,
-# drawn by SwiftShader on the CPU: many sites, and Cloudflare's bot check,
-# expect it.
+# The screen is always drawn in software. Pages get WebGL, drawn on the CPU
+# by SwiftShader, which many sites and Cloudflare's bot check expect. It is
+# turned on only when every file it needs is here: a missing one makes
+# Chromium's graphics setup fail, and that takes the whole browser down.
+GPU="--disable-gpu --disable-software-rasterizer"
+webgl=yes
+for f in libEGL.so libGLESv2.so libvulkan.so.1 libvk_swiftshader.so \
+         vk_swiftshader_icd.json; do
+  [ -f "${KOSURF_DIR}/$f" ] || webgl=
+done
+if [ -n "$webgl" ]; then
+  GPU="--use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader"
+fi
 # Scope the ARM runtime to Chromium and its children only.
 ulimit -c 0
 while :; do
@@ -161,11 +171,11 @@ while :; do
       *) DEVTOOLS="--remote-debugging-port=9222 $DEVTOOLS" ;;
     esac
   fi
-  # shellcheck disable=SC2086 # DEVTOOLS holds several flags on purpose.
+  # shellcheck disable=SC2086 # GPU and DEVTOOLS hold several flags.
   LD_LIBRARY_PATH="${KOSURF_DIR}/lib" ./kosurf-guard \
     --ozone-platform=kosurf --no-zygote --no-sandbox \
-    --in-process-gpu --disable-gpu-compositing --disable-dev-shm-usage \
-    --use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader \
+    --in-process-gpu --disable-gpu-compositing ${GPU} \
+    --disable-dev-shm-usage \
     --enable-low-end-device-mode --renderer-process-limit=2 \
     --disable-smooth-scrolling --disable-background-networking \
     --disable-component-update --mute-audio \

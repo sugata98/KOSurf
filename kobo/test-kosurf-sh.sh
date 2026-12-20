@@ -91,6 +91,20 @@ printf '#!/bin/sh\ncat "%s/cpu1" >> "%s/runs"\n' "$work" "$work" > "$work/kosurf
 expect "$(cat "$work/runs")" 1 "core awake during the run"
 expect "$(cat "$work/cpu1")" 0 "core back to sleep after"
 
+# WebGL is on only when every file it needs is present.
+printf '#!/bin/sh\necho "$*" >> "%s/runs"\n' "$work" > "$work/kosurf-guard"
+: > "$work/runs"; sh "$work/kosurf.sh"
+expect "$(grep -c -- '--disable-gpu --disable-software-rasterizer' "$work/runs")" 1 "no WebGL without its files"
+expect "$(grep -c -- '--use-gl' "$work/runs")" 0 "no GL flags without its files"
+touch "$work/libEGL.so" "$work/libGLESv2.so" "$work/libvulkan.so.1" \
+      "$work/libvk_swiftshader.so" "$work/vk_swiftshader_icd.json"
+: > "$work/runs"; sh "$work/kosurf.sh"
+expect "$(grep -c -- '--use-gl=angle --use-angle=swiftshader' "$work/runs")" 1 "WebGL with its files"
+expect "$(grep -c -- '--disable-gpu ' "$work/runs")" 0 "GPU process on for WebGL"
+rm "$work/libvulkan.so.1"
+: > "$work/runs"; sh "$work/kosurf.sh"
+expect "$(grep -c -- '--use-gl' "$work/runs")" 0 "one missing file turns WebGL off"
+
 # Missing program.
 rm "$work/kosurf"; sh "$work/kosurf.sh" 2>/dev/null; expect "$?" 127 "missing"
 
