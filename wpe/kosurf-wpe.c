@@ -27,6 +27,7 @@
 #include <wpe/unstable/fdo-shm.h>
 #include <wayland-server.h>
 #include <glib-unix.h>
+#include <glib/gstdio.h>
 #include <ft2build.h>
 #include FT_FREETYPE_H
 
@@ -51,11 +52,14 @@
 #define KEY_ROW_H 112
 #define KB_H (KEY_ROW_H * 5 + 30)
 #define ENGINE_DIR "/opt/kosurf"
+#define SWITCH_FILE "/tmp/run/artifact-navigation"
+#define SWITCH_STATUS 42
+#define NAVIGATION_LIMIT 4096
 
 static const char *start_page = "file://" ENGINE_DIR "/start.html";
 
 
-// Compatibility is requested by launching directly into a shared artifact.
+static gboolean artifact_requested;
 static gboolean artifact_mode;
 static gboolean artifact_committed;
 
@@ -207,6 +211,80 @@ static GMainLoop *loop;
 static const char *home = "/home/kosurf";
 static const char *quit_reason = "exit";
 static int view_h, kb_visible, loading, frames, page_stopped;
+static gboolean switching;
+static char *artifact_return;
+static char *retry_uri;
+static guint retry_timer;
+static unsigned retry_checks;
+
+static char *navigation_path(const char *uri) {
+  if (!uri || strlen(uri) > NAVIGATION_LIMIT || strpbrk(uri, "\r\n")) return NULL;
+  if (!strcmp(uri, start_page)) return g_strdup(start_page);
+  g_autoptr(GUri) parsed = g_uri_parse(uri, G_URI_FLAGS_ENCODED, NULL);
+  if (!parsed || g_uri_get_userinfo(parsed) || !g_uri_get_host(parsed) ||
+      (!g_str_equal(g_uri_get_scheme(parsed), "https") &&
+       !g_str_equal(g_uri_get_scheme(parsed), "http"))) return NULL;
+  return g_uri_to_string_partial(parsed, G_URI_HIDE_QUERY | G_URI_HIDE_FRAGMENT);
+}
+
+static gboolean is_claude_library(const char *uri) {
+  g_autoptr(GUri) parsed = artifact_parse_https(uri);
+  if (!parsed || g_ascii_strcasecmp(g_uri_get_host(parsed), "claude.ai")) return FALSE;
+  const char *path = g_uri_get_path(parsed);
+  return !strcmp(path, "/artifacts") || !strcmp(path, "/artifacts/") ||
+      (g_str_has_prefix(path, "/chat/") && g_uuid_string_is_valid(path + strlen("/chat/")));
+}
+
+static void remember_library(const char *uri) {
+  if (is_claude_library(uri) || (uri && !strcmp(uri, start_page))) {
+    g_free(artifact_return);
+    artifact_return = navigation_path(uri);
+  }
+}
+
+static gboolean finish_switch(gpointer data) {
+  (void)data;
+  webkit_web_view_stop_loading(view);
+  g_main_loop_quit(loop);
+  return G_SOURCE_REMOVE;
+}
+
+static gboolean switch_browser(const char *uri) {
+  if (selftest) return FALSE;
+  if (switching) return TRUE;
+  if (is_artifact_url(uri) == artifact_requested) return FALSE;
+
+  g_autofree char *target = navigation_path(uri);
+  if (!target) return FALSE;
+  g_autofree char *record = g_strdup_printf("%s\n%s\n", target,
+      artifact_return ? artifact_return : start_page);
+  // GLib creates a temporary file and renames it into the private runtime directory.
+  if (!g_file_set_contents_full(SWITCH_FILE, record, -1,
+                               G_FILE_SET_CONTENTS_CONSISTENT, 0600, NULL)) {
+    fprintf(stderr, "could not save browser navigation\n");
+    return FALSE;
+  }
+  switching = TRUE;
+  g_idle_add(finish_switch, NULL);
+  return TRUE;
+}
+
+static char *read_switch(void) {
+  struct stat st;
+  if (g_lstat(SWITCH_FILE, &st) || !S_ISREG(st.st_mode) ||
+      st.st_size > 2 * NAVIGATION_LIMIT + 2) return NULL;
+  g_autofree char *record = NULL;
+  gsize length = 0;
+  gboolean read = g_file_get_contents(SWITCH_FILE, &record, &length, NULL);
+  g_unlink(SWITCH_FILE);
+  if (!read || strlen(record) != length) return NULL;
+  g_auto(GStrv) lines = g_strsplit(record, "\n", 3);
+  if (g_strv_length(lines) != 3 || *lines[2]) return NULL;
+  g_autofree char *target = navigation_path(lines[0]);
+  if (!target || strcmp(target, lines[0])) return NULL;
+  remember_library(lines[1]);
+  return g_steal_pointer(&target);
+}
 
 // Toolbar, laid out across the logical width: the address takes the rest.
 enum { B_CLOSE, B_BACK, B_RELOAD, B_URL, B_KEYS, B_COUNT };
@@ -360,7 +438,7 @@ static void go_to(const char *in) {
     snprintf(uri, sizeof uri, "https://duckduckgo.com/html/?q=%s", q);
     g_free(q);
   }
-  if (!artifact_mode || is_artifact_url(uri))
+  if (!switch_browser(uri) && (!artifact_mode || is_artifact_url(uri)))
     webkit_web_view_load_uri(view, uri);
 }
 
@@ -578,8 +656,21 @@ static void touch_move(int x, int y) {
 static void bar_action(int i) {
   switch (i) {
     case B_CLOSE: g_main_loop_quit(loop); break;
-    case B_BACK: webkit_web_view_go_back(view); break;
-    case B_RELOAD: webkit_web_view_reload(view); break;
+    case B_BACK: {
+      WebKitBackForwardList *history = webkit_web_view_get_back_forward_list(view);
+      WebKitBackForwardListItem *back = webkit_back_forward_list_get_back_item(history);
+      if (back) {
+        if (!switch_browser(webkit_back_forward_list_item_get_uri(back)))
+          webkit_web_view_go_back(view);
+      } else if (artifact_requested) {
+        switch_browser(artifact_return ? artifact_return : start_page);
+      }
+      break;
+    }
+    case B_RELOAD:
+      g_clear_pointer(&retry_uri, g_free);
+      webkit_web_view_reload(view);
+      break;
     case B_URL:
       url_editing = 1;
       url_buf[0] = 0;
@@ -806,15 +897,77 @@ static void write_handoff(void) {
   if (fclose(f) == 0) rename(tmp, path);
 }
 
+// Claude's artifact viewer often fails its first load in this browser and
+// succeeds when its own Try again button is pressed; reloading the page does
+// not help. So while the error shows, press that button, at most twice.
+#define RETRY_PRESSES 2
+#define RETRY_CHECKS 30           // one every 2 s, counted again after a press
+static unsigned retry_presses;
+
+static void stop_retrying(void) {
+  g_clear_pointer(&retry_uri, g_free);
+  if (retry_timer) {
+    g_source_remove(retry_timer);
+    retry_timer = 0;
+  }
+}
+
+static void retry_result(GObject *object, GAsyncResult *result, gpointer data) {
+  (void)data;
+  WebKitWebView *page = WEBKIT_WEB_VIEW(object);
+  g_autoptr(JSCValue) pressed = webkit_web_view_evaluate_javascript_finish(page, result, NULL);
+  if (switching || !retry_uri || g_strcmp0(retry_uri, webkit_web_view_get_uri(page)) ||
+      !pressed || !jsc_value_is_boolean(pressed) || !jsc_value_to_boolean(pressed)) return;
+  retry_presses++;
+  retry_checks = 0;
+  fprintf(stderr, "artifact: pressed Try again after a load error (%u of %d)\n",
+          retry_presses, RETRY_PRESSES);
+  if (retry_presses >= RETRY_PRESSES) stop_retrying();
+}
+
+static gboolean check_artifact_error(gpointer data) {
+  (void)data;
+  if (switching || !retry_uri || g_strcmp0(retry_uri, webkit_web_view_get_uri(view)) ||
+      retry_checks++ >= RETRY_CHECKS) {
+    retry_timer = 0;
+    g_clear_pointer(&retry_uri, g_free);
+    return G_SOURCE_REMOVE;
+  }
+
+  // Runs in an isolated world: it reads the page's text and presses only the
+  // Try again button that sits with Claude's own load error.
+  static const char script[] =
+      "(() => {"
+      " const text = document.body?.innerText;"
+      " if (!text) return false;"
+      " const lines = text.split('\\n').map(line => line.trim());"
+      " if (!lines.some(line => /^Couldn['\\u2019]t load artifact[.]?$/.test(line)))"
+      "  return false;"
+      " const button = [...document.querySelectorAll('button')]"
+      "  .find(b => b.textContent.trim() === 'Try again' && !b.disabled);"
+      " if (!button) return false;"
+      " button.click();"
+      " return true;"
+      "})()";
+  webkit_web_view_evaluate_javascript(view, script, -1, "kosurf-artifact", NULL,
+                                      NULL, retry_result, NULL);
+  return G_SOURCE_CONTINUE;
+}
+
 static void on_load(WebKitWebView *v, WebKitLoadEvent ev, gpointer d) {
   (void)d;
-  if (artifact_mode && ev == WEBKIT_LOAD_COMMITTED) {
-    if (!is_artifact_url(webkit_web_view_get_uri(v))) {
+  const char *uri = webkit_web_view_get_uri(v);
+  if (switching) return;
+  if (switch_browser(uri)) return;
+  if (ev == WEBKIT_LOAD_COMMITTED) {
+    if (artifact_mode && !is_artifact_url(uri)) {
       webkit_web_view_stop_loading(v);
-      g_main_loop_quit(loop);
       return;
     }
-    artifact_committed = TRUE;
+    if (!artifact_requested) remember_library(uri);
+    if (artifact_mode && !artifact_committed && retry_uri && !g_strcmp0(retry_uri, uri))
+      retry_timer = g_timeout_add(2000, check_artifact_error, NULL);
+    if (artifact_mode) artifact_committed = TRUE;
   }
   if (ev == WEBKIT_LOAD_STARTED) { cancel_focus(); page_stopped = 0; }
   loading = ev != WEBKIT_LOAD_FINISHED;
@@ -824,11 +977,18 @@ static void on_load(WebKitWebView *v, WebKitLoadEvent ev, gpointer d) {
   }
 }
 
+static gboolean on_load_failed(WebKitWebView *v, WebKitLoadEvent event,
+                               const char *uri, GError *error, gpointer data) {
+  (void)v; (void)event; (void)error; (void)data;
+  return switch_browser(uri);
+}
+
 static WebKitWebView *on_create(WebKitWebView *v, WebKitNavigationAction *a, gpointer d) {
   (void)d;
   // One page at a time: open new windows in this view.
   WebKitURIRequest *request = webkit_navigation_action_get_request(a);
-  if (!artifact_mode || is_artifact_url(webkit_uri_request_get_uri(request)))
+  const char *uri = webkit_uri_request_get_uri(request);
+  if (!switch_browser(uri) && (!artifact_mode || is_artifact_url(uri)))
     webkit_web_view_load_request(v, request);
   return NULL;
 }
@@ -848,11 +1008,10 @@ static void on_crash(WebKitWebView *v, WebKitWebProcessTerminationReason r, gpoi
 
 static void on_uri(GObject *o, GParamSpec *p, gpointer d) {
   (void)p; (void)d;
-  if (artifact_committed && !is_artifact_url(webkit_web_view_get_uri(WEBKIT_WEB_VIEW(o)))) {
-    webkit_web_view_stop_loading(WEBKIT_WEB_VIEW(o));
-    g_main_loop_quit(loop);
-    return;
-  }
+  const char *uri = webkit_web_view_get_uri(WEBKIT_WEB_VIEW(o));
+  if (switch_browser(uri)) return;
+  if (!artifact_requested) remember_library(uri);
+  if (retry_uri && g_strcmp0(retry_uri, uri)) g_clear_pointer(&retry_uri, g_free);
   if (!url_editing) draw_bar();
 }
 
@@ -1075,6 +1234,9 @@ static void st_loaded(WebKitWebView *v, WebKitLoadEvent ev, gpointer d) {
 int main(int argc, char **argv) {
   int bench = argc > 1 && !strcmp(argv[1], "--bench");
   selftest = bench || (argc > 1 && !strcmp(argv[1], "--self-test"));
+  gboolean resuming = argc > 1 && !strcmp(argv[1], "--resume");
+  g_autofree char *resumed = resuming ? read_switch() : NULL;
+  const char *address = resuming ? resumed : argc > 1 ? argv[1] : NULL;
   setvbuf(stdout, NULL, _IOLBF, 0);
   if (getenv("KOSURF_HOME")) home = getenv("KOSURF_HOME");
   rotation = getenv("KOSURF_ROTATION") ? atoi(getenv("KOSURF_ROTATION")) : 0;
@@ -1098,8 +1260,10 @@ int main(int argc, char **argv) {
   view_h = LH - BAR;
   fill(0, 0, LW, LH, 255);
   draw_bar();
-  present(0, 0, LW, LH);
-  if (ek.clean) ek.clean(1);
+  if (!resuming) {
+    present(0, 0, LW, LH);
+    if (ek.clean) ek.clean(1);
+  }
 
   if (!wpe_loader_init("libWPEBackend-fdo-1.0.so.1") || !wpe_fdo_initialize_shm()) {
     fprintf(stderr, "WPE backend failed\n");
@@ -1113,12 +1277,15 @@ int main(int argc, char **argv) {
   webkit_settings_set_enable_write_console_messages_to_stdout(s, selftest);
   g_autoptr(WebKitUserContentManager) content = webkit_user_content_manager_new();
   g_autoptr(WebKitNetworkSession) session = open_session();
-  if (!selftest && argc > 1 && is_artifact_url(argv[1])) {
+  artifact_requested = !selftest && is_artifact_url(address);
+  if (artifact_requested) {
     artifact_mode = install_artifact_filter(content, s);
     fprintf(stderr, "artifact compatibility %s\n", artifact_mode ? "enabled" : "unavailable");
-    if (artifact_mode)
+    if (artifact_mode) {
+      retry_uri = g_strdup(address);
       webkit_cookie_manager_set_accept_policy(webkit_network_session_get_cookie_manager(session),
                                               WEBKIT_COOKIE_POLICY_ACCEPT_ALWAYS);
+    }
   }
   view = WEBKIT_WEB_VIEW(g_object_new(WEBKIT_TYPE_WEB_VIEW,
       "backend", webkit_web_view_backend_new(vb, NULL, NULL), "settings", s,
@@ -1128,6 +1295,7 @@ int main(int argc, char **argv) {
   wpe_view_backend_add_activity_state(vb, wpe_view_activity_state_visible |
       wpe_view_activity_state_focused | wpe_view_activity_state_in_window);
   g_signal_connect(view, "load-changed", G_CALLBACK(on_load), NULL);
+  g_signal_connect(view, "load-failed", G_CALLBACK(on_load_failed), NULL);
   g_signal_connect(view, "create", G_CALLBACK(on_create), NULL);
   g_signal_connect(view, "web-process-terminated", G_CALLBACK(on_crash), NULL);
   g_signal_connect(view, "notify::uri", G_CALLBACK(on_uri), NULL);
@@ -1148,14 +1316,18 @@ int main(int argc, char **argv) {
   } else {
     open_input();
     if (touch_fd < 0) { fprintf(stderr, "no touch screen\n"); return 6; }
-    if (artifact_mode) webkit_web_view_load_uri(view, argv[1]);
-    else if (argc > 1 && *argv[1]) go_to(argv[1]);
+    if (artifact_requested || resumed) webkit_web_view_load_uri(view, address);
+    else if (address && *address) go_to(address);
     else webkit_web_view_load_uri(view, start_page);
   }
   g_main_loop_run(loop);
   if (artifact_mode)
     webkit_cookie_manager_set_accept_policy(webkit_network_session_get_cookie_manager(session),
                                             WEBKIT_COOKIE_POLICY_ACCEPT_NO_THIRD_PARTY);
+  if (switching) {
+    if (ek.close) ek.close();
+    return SWITCH_STATUS;
+  }
   if (!selftest) write_handoff();
   goodbye();
   printf("%lld closed (%s) after %d frames\n", now_ms(), quit_reason, frames);
