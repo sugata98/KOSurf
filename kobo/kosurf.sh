@@ -78,8 +78,19 @@ cleanup() {
   fi
   # Never delete through a profile that is still mounted.
   mounted "$PROFILE" || rm -rf "$SESSION"
+  # Give the second CPU core back to the system's power saving.
+  if [ -n "$CPU1_WAS" ]; then echo "$CPU1_WAS" >"$CPU1" 2>/dev/null; fi
 }
+CPU1=${KOSURF_CPU1:-/sys/devices/system/cpu/cpu1/online}
+CPU1_WAS=
 trap cleanup EXIT
+# The Kobo keeps its second core asleep to save power. Web pages, and bot
+# checks such as Cloudflare's above all, need both: with one core they run
+# out of time. Wake it while KOSurf runs.
+if [ -w "$CPU1" ]; then
+  CPU1_WAS=$(cat "$CPU1" 2>/dev/null)
+  echo 1 >"$CPU1" 2>/dev/null
+fi
 mkdir -p "$TMPDIR" "$PROFILE" || exit 125
 for f in orientation article-mode positions.json; do
   if [ -f "$DATA/$f" ]; then cp "$DATA/$f" "$HOME/$f" || exit 125; fi
@@ -118,7 +129,7 @@ cd "${KOSURF_DIR}" || exit 1
 # Developer switch: with a file named "devtools" next to this script,
 # Chromium's remote debugging listens on the Kobo itself (127.0.0.1 only),
 # for use through an SSH tunnel, and any Chromium flags written in that
-# file are added. A file named "relaunch" there, made before KOSurf is
+# file are added (see "--no-remote-debugging" below). A file named "relaunch" there, made before KOSurf is
 # closed, starts it again, so a change can be tried without touching the
 # Kobo. Delete "devtools" to turn all of this off.
 devtools() { [ -f "${KOSURF_DIR}/devtools" ]; }
@@ -136,8 +147,17 @@ while :; do
     mv -f "${KOSURF_DIR}/kosurf.new" "${KOSURF_DIR}/kosurf" && sync
     echo "kosurf.sh: installed kosurf.new" >>"${DATA}/kosurf.log"
   fi
+  # "--no-remote-debugging" in the devtools file keeps the rest of the
+  # developer mode but closes the debugging port, which sites can notice.
   DEVTOOLS=
-  devtools && DEVTOOLS="--remote-debugging-port=9222 $(cat "${KOSURF_DIR}/devtools")"
+  if devtools; then
+    DEVTOOLS=$(cat "${KOSURF_DIR}/devtools")
+    case " $DEVTOOLS " in
+      *" --no-remote-debugging "*)
+        DEVTOOLS=$(echo " $DEVTOOLS " | sed 's/ --no-remote-debugging / /g') ;;
+      *) DEVTOOLS="--remote-debugging-port=9222 $DEVTOOLS" ;;
+    esac
+  fi
   # shellcheck disable=SC2086 # DEVTOOLS holds several flags on purpose.
   LD_LIBRARY_PATH="${KOSURF_DIR}/lib" ./kosurf-guard \
     --ozone-platform=kosurf --no-zygote --no-sandbox \
