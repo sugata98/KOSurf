@@ -16,6 +16,14 @@ local function check(name, got, want)
     end
 end
 
+local redirect = "https://claude.ai/api/challenge_redirect?to=example"
+check("stored redirect", L.resume_url(redirect), "https://claude.ai/login")
+check("wake redirect", L.parse_handoff("reason=sleep\nurl=" .. redirect).url, "https://claude.ai/login")
+check("no previous page", L.resume_url(nil), nil)
+check("no query redirect", L.resume_url("https://claude.ai/api/challenge_redirect"), "https://claude.ai/login")
+local other = "https://claude.ai.example.org/api/challenge_redirect?to=abc"
+check("different host unchanged", L.resume_url(other), other)
+
 -- Shell quoting survives anything a page address can hold.
 check("quote plain", L.quote("https://a.b/c"), "'https://a.b/c'")
 check("quote apostrophe", L.quote("a'b"), [['a'\''b']])
