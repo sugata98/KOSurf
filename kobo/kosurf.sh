@@ -138,6 +138,9 @@ devtools() { [ -f "${KOSURF_DIR}/devtools" ]; }
 # reach 127.0.0.1: not the debugging port, not pages served from the device.
 ifconfig lo 127.0.0.1 up 2>/dev/null || true
 
+# The screen is drawn in software. GL exists only so pages can use WebGL,
+# drawn by SwiftShader on the CPU: many sites, and Cloudflare's bot check,
+# expect it.
 # Scope the ARM runtime to Chromium and its children only.
 ulimit -c 0
 while :; do
@@ -161,8 +164,8 @@ while :; do
   # shellcheck disable=SC2086 # DEVTOOLS holds several flags on purpose.
   LD_LIBRARY_PATH="${KOSURF_DIR}/lib" ./kosurf-guard \
     --ozone-platform=kosurf --no-zygote --no-sandbox \
-    --disable-gpu --in-process-gpu --disable-gpu-compositing \
-    --disable-software-rasterizer --disable-dev-shm-usage \
+    --in-process-gpu --disable-gpu-compositing --disable-dev-shm-usage \
+    --use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader \
     --enable-low-end-device-mode --renderer-process-limit=2 \
     --disable-smooth-scrolling --disable-background-networking \
     --disable-component-update --mute-audio \
@@ -172,7 +175,15 @@ while :; do
     --kosurf-rotation="${ROTATION}" -- "$@" >>"${DATA}/kosurf.log" 2>&1
   status=$?
   devtools && [ -f "${KOSURF_DIR}/relaunch" ] || break
+  # Start again from the script as it is now on disk, so a changed launcher
+  # takes effect too. Close this session first: the profile must never be
+  # mounted twice.
   echo "kosurf.sh: relaunching" >>"${DATA}/kosurf.log"
+  rm -f "${KOSURF_DIR}/relaunch"
+  sync
+  cleanup
+  trap - EXIT
+  exec sh "$0" "$@"
 done
 
 # Make sure positions and the handoff note are on the storage before the
