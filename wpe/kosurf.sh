@@ -134,8 +134,43 @@ if [ -n "$PWR" ]; then
 fi
 
 echo "kosurf.sh: start $(date -u +%Y-%m-%dT%H:%M:%SZ), free $(awk '/MemAvailable/{print $2}' /proc/meminfo) kB" >>"$LOG"
-"$DIR/kosurf-wpe-guard" $R "$@" >>"$LOG" 2>&1
-status=$?
+switches=0
+while :; do
+  started=$(date +%s)
+  "$DIR/kosurf-wpe-guard" "$R" "$@" >>"$LOG" 2>&1
+  status=$?
+  [ "$status" -eq 42 ] || break
+
+  # Allow ordinary browsing between switches, but stop rapid redirect loops.
+  elapsed=$(($(date +%s) - started))
+  [ "$elapsed" -ge 10 ] && switches=0
+  switches=$((switches + 1))
+  if [ "$switches" -gt 4 ]; then
+    echo "kosurf.sh: too many rapid browser switches" >>"$LOG"
+    status=125
+    break
+  fi
+
+  # The old WebKit processes must leave before the next guard opens the profile.
+  pids=$(browser_pids)
+  if [ -n "$pids" ]; then
+    kill $pids 2>/dev/null
+    sleep 1
+    pids=$(browser_pids)
+    if [ -n "$pids" ]; then
+      kill -9 $pids 2>/dev/null
+      sleep 1
+    fi
+  fi
+  if [ -n "$(browser_pids)" ]; then
+    echo "kosurf.sh: old browser processes still running" >>"$LOG"
+    status=125
+    break
+  fi
+
+  echo "kosurf.sh: switching browser mode" >>"$LOG"
+  set -- --resume
+done
 echo "kosurf.sh: exit $status" >>"$LOG"
 
 # The note for the KOReader plugin: a small regular file only, never a link.
