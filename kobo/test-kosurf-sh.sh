@@ -76,7 +76,20 @@ expect "$(head -n 1 "$work/kosurf")" "#!/bin/sh" "staged build installed"
 expect "$(grep -c staged "$work/kosurf")" 1 "staged build is the new one"
 : > "$work/runs"
 [ -e "$work/relaunch" ] && { echo "FAIL relaunch left"; fail=1; }
+# Debugging can be closed while the developer mode stays on.
+printf -- '--foo=1 --no-remote-debugging\n' > "$work/devtools"; : > "$work/runs"
+printf '#!/bin/sh\necho "$*" >> "%s/runs"\n' "$work" > "$work/kosurf-guard"
+sh "$work/kosurf.sh"
+expect "$(grep -c remote-debugging "$work/runs")" 0 "debugging closed"
+expect "$(grep -c -- '--foo=1' "$work/runs")" 1 "other flags kept"
 rm "$work/devtools"
+
+# The second core wakes while KOSurf runs and goes back afterwards.
+echo 0 > "$work/cpu1"
+printf '#!/bin/sh\ncat "%s/cpu1" >> "%s/runs"\n' "$work" "$work" > "$work/kosurf-guard"
+: > "$work/runs"; KOSURF_CPU1="$work/cpu1" sh "$work/kosurf.sh"
+expect "$(cat "$work/runs")" 1 "core awake during the run"
+expect "$(cat "$work/cpu1")" 0 "core back to sleep after"
 
 # Missing program.
 rm "$work/kosurf"; sh "$work/kosurf.sh" 2>/dev/null; expect "$?" 127 "missing"
