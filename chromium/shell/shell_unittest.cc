@@ -94,6 +94,12 @@ TEST(KosurfToolbar, EncodeState) {
       "title=A%20%26%20B&url=https%3A%2F%2Fexample.com%2F%3Fq%3D1"
       "&back=1&forward=0&loading=1&menu=0&orientation=auto&article=na",
       Toolbar::EncodeState(state));
+  state.picker_open = true;
+  state.menu_open = true;
+  state.orientation = "landscape";
+  const std::string encoded = Toolbar::EncodeState(state);
+  EXPECT_NE(std::string::npos, encoded.find("&picker=1"));
+  EXPECT_NE(std::string::npos, encoded.find("&orientation=landscape"));
 }
 
 TEST(KosurfPageKeyboard, StrokeFor) {

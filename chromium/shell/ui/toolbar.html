@@ -12,7 +12,7 @@
   /* Keep the strip stationary, including while a page loads. */
   .bar {
     display: grid;
-    grid-template-columns: repeat(3, var(--target)) minmax(0, 1fr) repeat(4, var(--target));
+    grid-template-columns: repeat(3, var(--target)) minmax(0, 1fr) repeat(5, var(--target));
     height: 112px;
     padding: 8px 12px;
     background: #111;
@@ -52,8 +52,8 @@
   .bar .article[aria-pressed="true"] { color: black; background: white; }
   .bar .article[aria-pressed="true"]:enabled:active { color: white; background: #111; }
   .loading .reload-icon, body:not(.loading) .stop-icon { display: none; }
-  @media (max-width: 900px) {
-    .bar { grid-template-columns: repeat(3, var(--target)) minmax(0, 1fr) repeat(2, var(--target)); }
+  @media (max-width: 1060px) {
+    .bar { grid-template-columns: repeat(3, var(--target)) minmax(0, 1fr) repeat(3, var(--target)); }
     .bar .optional { display: none; }
   }
 
@@ -142,6 +142,17 @@
   .popover [aria-checked="true"] .check { visibility: visible; }
   .menu .popover button:active { background: var(--ink); color: var(--paper); }
   .menu .popover button:active small { color: var(--paper); }
+  /* Keep the article visible below the 112 px toolbar. */
+  html.picking, html.picking body { background: transparent; }
+  .picking .bar #turn { background: white; color: black; }
+  .picking .bar #more { background: transparent; color: white; }
+  #turn[data-mode="landscape"] rect { transform-origin: center; transform: rotate(90deg); }
+  .picking .menu { padding: 0; overflow: hidden; }
+  .picking .menu .about, .picking .go, .picking .menu li:not(.orient),
+  .picking #orientation { display: none; }
+  .picking .menu li.orient { border: none; }
+  .picking .popover { position: fixed; top: 136px; right: 24px; max-width: calc(100vw - 48px); }
+  .picking .popover::before { right: 119px; }
 </style>
 </head>
 <body>
@@ -167,6 +178,13 @@
     </button>
     <button class="optional" data-command="library" aria-label="Library">
       <svg class="icon" viewBox="0 0 48 48" aria-hidden="true"><path d="M7 8h9v32H7zM23 8v32M31 10l10 29"/></svg>
+    </button>
+    <button id="turn" aria-label="Screen orientation" aria-haspopup="menu"
+            aria-controls="orientation-options" aria-expanded="false">
+      <svg class="icon" viewBox="0 0 48 48" aria-hidden="true">
+        <path d="M12 14H4V6M4 14a22 22 0 0 1 37-3M36 34h8v8M44 34a22 22 0 0 1-37 3"/>
+        <rect x="16" y="12" width="16" height="24" rx="3"/>
+      </svg>
     </button>
     <button id="more" class="more" aria-label="More" aria-expanded="false">
       <svg class="icon" viewBox="0 0 48 48" aria-hidden="true" style="stroke-width:7"><path d="M8 24h.1M24 24h.1M40 24h.1"/></svg>

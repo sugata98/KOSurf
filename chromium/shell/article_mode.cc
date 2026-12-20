@@ -29,7 +29,7 @@ constexpr size_t kMaxScript = 256 * 1024;
 
 }  // namespace
 
-ArticleMode::ArticleMode() {
+ArticleMode::ArticleMode(base::OnceClosure loaded) : loaded_(std::move(loaded)) {
   base::ThreadPool::PostTaskAndReplyWithResult(
       FROM_HERE, {base::MayBlock(), base::TaskPriority::USER_BLOCKING},
       base::BindOnce([] {
@@ -59,7 +59,9 @@ ArticleMode::~ArticleMode() = default;
 
 void ArticleMode::OnLoaded(std::string script, bool enabled) {
   script_ = base::UTF8ToUTF16(script);
-  enabled_ = enabled;
+  if (!user_changed_)
+    enabled_ = enabled;
+  std::move(loaded_).Run();
   // The first page may have come in before the script did.
   if (enabled_ && web_contents())
     Apply(web_contents()->GetPrimaryMainFrame(), true);
@@ -71,11 +73,12 @@ void ArticleMode::Track(content::WebContents* contents) {
 }
 
 void ArticleMode::SetEnabled(bool enabled) {
+  user_changed_ = true;
   enabled_ = enabled;
   if (web_contents())
     Apply(web_contents()->GetPrimaryMainFrame(), enabled);
-  base::ThreadPool::PostTask(
-      FROM_HERE, {base::MayBlock(), base::TaskShutdownBehavior::BLOCK_SHUTDOWN},
+  Positions::StorageRunner()->PostTask(
+      FROM_HERE,
       base::BindOnce(
           [](bool enabled) {
             const base::FilePath dir = Positions::DataDir();

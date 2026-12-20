@@ -92,7 +92,7 @@ class ReaderWindow : public content::ShellPlatformDelegate,
   void Leave();
   // Leaves a note for the launcher (see kobo/README.md), then closes.
   void HandBack(const std::string& reason, const GURL& url);
-  void SetMenuOpen(bool open);
+  void SetMenuOpen(bool open, bool picker = false);
   void SetFullscreen(bool fullscreen);
   content::WebContents* active_contents() const;
 
@@ -110,6 +110,7 @@ class ReaderWindow : public content::ShellPlatformDelegate,
 
   bool fullscreen_ = false;
   bool menu_open_ = false;
+  bool picker_open_ = false;
   bool handing_back_ = false;
 
   base::WeakPtrFactory<ReaderWindow> weak_factory_{this};

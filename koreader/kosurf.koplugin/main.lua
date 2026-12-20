@@ -129,17 +129,27 @@ end
 
 -- Opens KOSurf, on `url` or on the library. Web addresses wait for Wi-Fi;
 -- the library opens at once, as saved pages read without a connection.
-function Kosurf:open(url)
+local function sleepBlocked()
+    -- Match the Kobo backend's MTK suspend guard, including full batteries.
+    return Device.isMTK and Device:isMTK() and Device.powerd and Device.powerd:isCharging()
+end
+
+function Kosurf:open(url, wake)
     if not self:isInstalled() then
         UIManager:show(InfoMessage:new{
             text = T(_("KOSurf isn't installed. Copy it to %1 on the Kobo."), self:dir()),
         })
         return
     end
+    local function launch()
+        if wake and (self.pending_wake ~= wake or Device.screen_saver_mode or sleepBlocked()) then return end
+        self.pending_wake = nil
+        self:run(url)
+    end
     if url and url:find("^https?:") then
-        NetworkMgr:runWhenOnline(function() self:run(url) end)
+        NetworkMgr:runWhenOnline(launch)
     else
-        UIManager:nextTick(function() self:run(url) end)
+        UIManager:nextTick(launch)
     end
 end
 
@@ -158,11 +168,15 @@ function Kosurf:run(url)
         return
     end
 
+    self.wake_url = nil
+    self:readHandoff() -- Discard a stale sleep request after an interrupted run.
     local command = Launcher.command(self:dir(), url, Device.screen:getRotationMode(), Device)
     logger.info("KOSurf: opening", url and "page" or "library")
     local code = Launcher.exit_code(os.execute(command))
     local failed = Launcher.reacquire_input(Device.input, Device, released)
 
+    -- KOReader was blocked in os.execute and missed all browsing activity.
+    if UIManager.event_hook then UIManager.event_hook:execute("InputEvent") end
     UIManager:close(opening)
     UIManager:setDirty("all", "full")
 
@@ -183,6 +197,13 @@ function Kosurf:run(url)
     end
 
     if note.reason == "sleep" then
+        if sleepBlocked() then
+            UIManager:show(InfoMessage:new{
+                text = _("KOSurf closed. Unplug the Kobo before putting it to sleep."),
+                timeout = 5,
+            })
+            return
+        end
         -- Sleep as if the power button had been pressed in KOReader, and come
         -- back to the page on waking.
         self.wake_url = note.url or false
@@ -212,12 +233,21 @@ function Kosurf:readHandoff()
     return Launcher.parse_handoff(text)
 end
 
+function Kosurf:onSuspend()
+    self.pending_wake = nil
+end
+
 function Kosurf:onResume()
     if self.wake_url == nil then return end
     local url = self.wake_url or nil
     self.wake_url = nil
     -- Let KOReader finish waking (and the screensaver close) first.
-    UIManager:scheduleIn(1, function() self:open(url) end)
+    local wake = {}
+    self.pending_wake = wake
+    UIManager:scheduleIn(1, function()
+        if self.pending_wake ~= wake or Device.screen_saver_mode or sleepBlocked() then return end
+        self:open(url, wake)
+    end)
 end
 
 return Kosurf

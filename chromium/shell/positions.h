@@ -16,6 +16,7 @@
 
 #include "base/files/file_path.h"
 #include "base/files/important_file_writer.h"
+#include "base/task/sequenced_task_runner.h"
 #include "url/gurl.h"
 
 namespace kosurf {
@@ -40,6 +41,8 @@ class Positions : public base::ImportantFileWriter::DataSerializer {
   // KOSurf's writable folder: --kosurf-data, by default data/ next to the
   // executable.
   static base::FilePath DataDir();
+  // Queue preferences and the final handoff behind previous disk writes.
+  static scoped_refptr<base::SequencedTaskRunner> StorageRunner();
 
   // The store KOSurf uses. Created on first use, which reads the file.
   static Positions& Get();

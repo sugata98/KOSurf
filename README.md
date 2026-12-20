@@ -7,9 +7,27 @@ drives the E Ink panel itself, so pages with real JavaScript, CSS animation and
 colour (on Kaleido panels such as the Kobo Libra Colour) work on the device.
 It launches from KOReader.
 
-> **Status** — The ARM build passes the KOSurf unit tests under QEMU.
-> Packaging and testing on a physical Kobo are still pending. There is no
-> installable release yet.
+**Experimental build for Kobo Libra Colour.** The launcher runs Chromium
+without its process sandbox. Use trusted local files and avoid signing in
+to accounts. Keep a backup before updating.
+
+## Reading on the Kobo
+
+Open **Tools → KOSurf → Library** in KOReader. Use the rotation icon beside
+the three dots to choose **Auto-rotate**, **Portrait** or **Landscape**.
+The screen refreshes once the rotated page has settled.
+
+**Article Mode** changes typography, stacks text beside diagrams into one
+column and adds controls for supported CSS and SVG animations. Toggle it
+off for the original layout. JavaScript timers and canvas drawings generally
+need author support. The local Postgres to FoundationDB example has specific
+steps for its five figures. Selecting a migration phase pauses that article’s
+own automatic cycling until reload. The prepared Kobo edition keeps its own
+controls.
+
+Unplug before sleep. While charging on MediaTek Kobos, pressing power in
+KOSurf returns to KOReader and skips the sleep request. Use Continue to
+reopen the page. On battery, waking normally returns to the page.
 
 ## Goals
 

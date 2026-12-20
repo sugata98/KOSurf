@@ -29,6 +29,14 @@ constexpr size_t kMaxFileBytes = 4 * 1024 * 1024;
 }  // namespace
 
 // static
+scoped_refptr<base::SequencedTaskRunner> Positions::StorageRunner() {
+  static const base::NoDestructor<scoped_refptr<base::SequencedTaskRunner>> runner(
+      base::ThreadPool::CreateSequencedTaskRunner(
+          {base::MayBlock(), base::TaskShutdownBehavior::BLOCK_SHUTDOWN}));
+  return *runner;
+}
+
+// static
 base::FilePath Positions::DataDir() {
   const auto* cmd = base::CommandLine::ForCurrentProcess();
   if (cmd->HasSwitch("kosurf-data"))
@@ -56,9 +64,7 @@ Positions::Positions(const base::FilePath& file) {
     LOG(ERROR) << "KOSurf: cannot create " << file.DirName().value();
   writer_ = std::make_unique<base::ImportantFileWriter>(
       file,
-      base::ThreadPool::CreateSequencedTaskRunner(
-          {base::MayBlock(), base::TaskShutdownBehavior::BLOCK_SHUTDOWN}),
-      kWriteDelay);
+      StorageRunner(), kWriteDelay);
 }
 
 Positions::~Positions() {

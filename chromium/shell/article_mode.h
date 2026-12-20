@@ -10,6 +10,7 @@
 
 #include <string>
 
+#include "base/functional/callback.h"
 #include "base/memory/weak_ptr.h"
 #include "content/public/browser/web_contents_observer.h"
 #include "url/gurl.h"
@@ -18,7 +19,7 @@ namespace kosurf {
 
 class ArticleMode : public content::WebContentsObserver {
  public:
-  ArticleMode();
+  explicit ArticleMode(base::OnceClosure loaded);
   ArticleMode(const ArticleMode&) = delete;
   ArticleMode& operator=(const ArticleMode&) = delete;
   ~ArticleMode() override;
@@ -45,6 +46,8 @@ class ArticleMode : public content::WebContentsObserver {
   void Apply(content::RenderFrameHost* frame, bool on);
 
   std::u16string script_;
+  base::OnceClosure loaded_;
+  bool user_changed_ = false;
   bool enabled_ = false;
   base::WeakPtrFactory<ArticleMode> weak_factory_{this};
 };
