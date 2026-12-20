@@ -67,6 +67,11 @@ function input:open(path)
 end
 local device = { ntx_fd = 10 }
 
+-- Tests use made-up descriptors: say what each points at.
+local targets = { [10] = "/dev/input/event0", [11] = "/dev/input/event1",
+                  [12] = "pipe:[4021]" }
+L.fd_target = function(fd) return targets[fd] end
+
 local released = L.release_input(input, device)
 check("released count", #released, 2)
 check("released order", log[1] .. "|" .. log[2], "close /dev/input/event0|close /dev/input/event1")
@@ -80,6 +85,23 @@ check("touch reopened", input.opened_devices["/dev/input/event1"], 22)
 
 failed = L.reacquire_input(input, device, { { path = "/dev/input/event9" } })
 check("reopen failure reported", failed[1], "/dev/input/event9")
+
+-- A device path whose descriptor is really KOReader's USB event pipe (the
+-- bug that left KOReader deaf to USB) is never closed.
+log = {}
+local tangled = {
+    opened_devices = { ["/dev/input/event2"] = 12, fake_events = 12 },
+    close = function(_, path) table.insert(log, "close " .. path) end,
+}
+local kept = L.release_input(tangled, device)
+check("pipe not released", #kept, 0)
+check("pipe not closed", #log, 0)
+check("usb events intact", L.usb_events_intact(tangled), true)
+targets[12] = "/dev/input/event2"
+check("usb events lost", L.usb_events_intact(tangled), false)
+targets[12] = nil
+check("usb events unknown", L.usb_events_intact(tangled), true)
+check("no usb pipe", L.usb_events_intact({ opened_devices = {} }), true)
 
 local none, why = L.release_input({}, device)
 check("unknown layout", none, nil)

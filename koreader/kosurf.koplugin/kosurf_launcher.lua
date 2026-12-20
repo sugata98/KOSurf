@@ -81,6 +81,32 @@ function Launcher.parse_handoff(text)
     return note
 end
 
+-- What a descriptor of this process points at ("/dev/input/event1",
+-- "pipe:[123]"), or nil. Used so the hand-over never closes anything but a
+-- real input device: KOReader's USB events arrive through a pipe in the
+-- same list, and closing it leaves KOReader deaf to USB until it restarts.
+local function fd_target(fd)
+    if type(fd) ~= "number" then return nil end
+    local ok, ffi = pcall(require, "ffi")
+    if not ok then return nil end
+    pcall(ffi.cdef, "long readlink(const char *path, char *buf, unsigned long size);")
+    local buf = ffi.new("char[256]")
+    local n = tonumber(ffi.C.readlink("/proc/self/fd/" .. fd, buf, 255))
+    if not n or n <= 0 then return nil end
+    return ffi.string(buf, n)
+end
+Launcher.fd_target = fd_target
+
+-- True if KOReader's USB event pipe is still open, or if this KOReader has
+-- none to check.
+function Launcher.usb_events_intact(input)
+    local opened = input and input.opened_devices
+    local fd = type(opened) == "table" and opened.fake_events
+    if not fd then return true end
+    local target = Launcher.fd_target(fd)
+    return target == nil or target:find("^pipe:") ~= nil
+end
+
 -- KOReader keeps its input devices grabbed, so nothing else receives a
 -- touch or a button. Close the real devices (not its internal ones) so
 -- KOSurf can open them, and remember them to reopen afterwards. Returns
@@ -92,7 +118,9 @@ function Launcher.release_input(input, device)
     end
     local released = {}
     for path, fd in pairs(opened) do
-        if type(path) == "string" and path:find("^/dev/input/") then
+        local target = type(path) == "string" and path:find("^/dev/input/")
+                       and Launcher.fd_target(fd)
+        if target and target:find("^/dev/input/") then
             table.insert(released, {
                 path = path,
                 ntx = device ~= nil and device.ntx_fd ~= nil and device.ntx_fd == fd,
