@@ -41,6 +41,10 @@ cp "$out"/{kosurf,content_shell.pak,icudtl.dat,snapshot_blob.bin,v8_context_snap
 cp "$out"/ui/{*.html,*.css,article.js,bridge.js,keyboard.js,library.js,toolbar.js,en-US.pak} "$app/ui/"
 cp -R "$src/kobo/fonts" "$app/ui/fonts"
 cp "$ink" "$app/libkosurf-eink.so"
+arm-linux-gnueabihf-gcc -O2 -Wall -Wextra -Werror -static -s \
+  "$src/kobo/guard.c" -o "$app/kosurf-guard"
+sh "$src/tools/make-profile-image.sh" "$app/profile-empty.img"
+gzip -9 "$app/profile-empty.img"
 cd "$app"
 chmod +x kosurf kosurf.sh lib/ld-linux-armhf.so.3
 patchelf --set-interpreter /mnt/onboard/.adds/kosurf/lib/ld-linux-armhf.so.3 kosurf
