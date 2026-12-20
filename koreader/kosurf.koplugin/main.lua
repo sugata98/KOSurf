@@ -158,7 +158,17 @@ function Kosurf:run(url)
     UIManager:show(opening)
     UIManager:forceRePaint()
 
+    local indexed = pcall(function()
+        require("kosurf_index")(self:dir(), "/mnt/onboard/kosurf")
+    end)
+    if not indexed then logger.warn("KOSurf: keeping the last library index") end
+
     local released, why = Launcher.release_input(Device.input, Device)
+    if released then
+        for _, entry in ipairs(released) do
+            logger.info("KOSurf: handing over", entry.path)
+        end
+    end
     if not released then
         UIManager:close(opening)
         logger.warn("KOSurf: cannot hand over input:", why)
@@ -180,6 +190,9 @@ function Kosurf:run(url)
     UIManager:close(opening)
     UIManager:setDirty("all", "full")
 
+    if #failed == 0 and not Launcher.usb_events_intact(Device.input) then
+        table.insert(failed, "USB events")
+    end
     if #failed > 0 then
         logger.err("KOSurf: could not reopen", table.concat(failed, ", "))
         UIManager:show(InfoMessage:new{
@@ -211,6 +224,12 @@ function Kosurf:run(url)
         return
     end
 
+    if not note.reason and code == 125 then
+        UIManager:show(InfoMessage:new{
+            text = _("KOSurf stopped before browsing. The stock firmware security check failed. Close this message and reconnect USB to review the log."),
+        })
+        return
+    end
     if not note.reason and code ~= 0 then
         UIManager:show(InfoMessage:new{
             text = T(_("KOSurf closed unexpectedly (%1). Its log is in %2."),
