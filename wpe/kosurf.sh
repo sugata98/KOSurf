@@ -20,6 +20,10 @@ DIR="${KOSURF_DIR:-$(cd "$(dirname "$0")" && pwd)}"
 DATA="$DIR/data"
 R=/tmp/kosurf-webkit
 LOG="$DATA/kosurf.log"
+# Exit statuses for the KOReader plugin: 125 when KOSurf refuses to start
+# (the guard or this script), 3 when it gives up switching to or from the
+# artifact view after browsing had started.
+SWITCH_FAILED=3
 ID=64723
 
 mkdir -p "$DATA" || exit 125
@@ -147,7 +151,7 @@ while :; do
   switches=$((switches + 1))
   if [ "$switches" -gt 4 ]; then
     echo "kosurf.sh: too many rapid browser switches" >>"$LOG"
-    status=125
+    status=$SWITCH_FAILED
     break
   fi
 
@@ -164,7 +168,7 @@ while :; do
   fi
   if [ -n "$(browser_pids)" ]; then
     echo "kosurf.sh: old browser processes still running" >>"$LOG"
-    status=125
+    status=$SWITCH_FAILED
     break
   fi
 
@@ -173,10 +177,20 @@ while :; do
 done
 echo "kosurf.sh: exit $status" >>"$LOG"
 
-# The note for the KOReader plugin: a small regular file only, never a link.
-h=$R/home/kosurf/handoff
-if [ -f "$h" ] && [ ! -L "$h" ] && [ "$(wc -c <"$h")" -le 8192 ]; then
-  cp "$h" "$DATA/handoff.new" && mv -f "$DATA/handoff.new" "$DATA/handoff"
+# The note for the KOReader plugin, from a session that ended normally: a
+# small regular file only, never a link. Every engine process is gone
+# before it is checked, so nothing can swap it between the check and the
+# copy, and the copy reads no more than the size checked.
+if [ "$status" -eq 0 ]; then
+  for i in 1 2 3 4 5; do
+    pids=$(browser_pids); [ -z "$pids" ] && break
+    kill -9 $pids 2>/dev/null; sleep 1
+  done
+  h=$R/home/kosurf/handoff
+  if [ -z "$(browser_pids)" ] && [ -f "$h" ] && [ ! -L "$h" ] &&
+     [ "$(wc -c <"$h")" -le 8192 ]; then
+    head -c 8192 <"$h" >"$DATA/handoff.new" && mv -f "$DATA/handoff.new" "$DATA/handoff"
+  fi
 fi
 cleanup
 trap - EXIT

@@ -12,7 +12,8 @@
 #
 # Packages come from the dated Debian snapshot in wpe/snapshot, so the same
 # date always gives the same versions. Run on Debian (any architecture) with
-# apt, dpkg, libglib2.0-bin and shared-mime-info installed. Writes:
+# apt, dpkg, libglib2.0-bin, shared-mime-info and binutils-arm-linux-gnueabihf
+# (for arm-linux-gnueabihf-strip) installed. Writes:
 #   OUT/root      the runtime tree (packaged by package-kobo-wpe.sh)
 #   OUT/sysroot   headers and libraries for the cross compiler
 #   OUT/packages  the exact package versions, for the licence notice

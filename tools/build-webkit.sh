@@ -17,7 +17,8 @@
 #     tools/make-wpe-root.sh OUT wpewebkit-kobo.tar.gz
 set -eux
 S=/srv/sid
-SNAP=20261219T000000Z
+# The same snapshot date as the engine image.
+SNAP=$(tr -d '[:space:]' <"$(dirname "$0")/../wpe/snapshot")
 M=http://snapshot.debian.org/archive/debian/$SNAP
 # A Debian sid chroot with the source.
 if [ ! -x $S/usr/bin/apt-get ]; then
@@ -97,7 +98,7 @@ cmake -S /build/wpewebkit-2.54.5 -B $B -G Ninja \
   -DENABLE_SPELLCHECK=OFF -DUSE_ATK=OFF -DUSE_GSTREAMER=OFF -DUSE_LIBBACKTRACE=OFF \
   -DENABLE_GAMEPAD=OFF -DENABLE_WPE_PLATFORM_DRM=OFF -DENABLE_WPE_PLATFORM_WAYLAND=OFF \
   -DENABLE_JOURNALD_LOG=OFF -DUSE_SYSTEM_SYSPROF_CAPTURE=NO -DENABLE_API_TESTS=OFF
-ninja -C $B -j32
+ninja -C $B -j"$(nproc)"
 DESTDIR=/build/install ninja -C $B install
 tar -C /build/install -czf /build/wpewebkit-kobo.tar.gz .
 echo BUILD-OK

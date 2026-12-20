@@ -4,7 +4,7 @@
 // Static launcher for KOSurf's WebKit engine. Started as root by kosurf.sh
 // once the engine image is mounted at ROOT:
 //
-//   kosurf-wpe-guard ROOT [address]
+//   kosurf-wpe-guard ROOT [address | --resume | --ui-test [address]]
 //
 // Confines the browser to ROOT (chroot), drops to KOSurf's own user with the
 // internet group as its only extra group, blocks system calls a browser has
@@ -13,6 +13,7 @@
 // sandbox needs user namespaces, which the Kobo kernel lacks, so this
 // process-wide confinement is the boundary.
 #define _GNU_SOURCE
+#include <dirent.h>
 #include <errno.h>
 #include <grp.h>
 #include <linux/audit.h>
@@ -41,6 +42,17 @@
 
 #define DENY(name) BPF_JUMP(BPF_JMP|BPF_JEQ|BPF_K, SYS_##name, 0, 1), \
                    BPF_STMT(BPF_RET|BPF_K, SECCOMP_RET_ERRNO | EPERM)
+// Calls that only some kernels and headers have.
+#ifdef SYS_clock_settime64
+#define DENY_CLOCK_SETTIME64 DENY(clock_settime64),
+#else
+#define DENY_CLOCK_SETTIME64
+#endif
+#ifdef SYS_clock_adjtime64
+#define DENY_CLOCK_ADJTIME64 DENY(clock_adjtime64),
+#else
+#define DENY_CLOCK_ADJTIME64
+#endif
 static int restrict_calls(void) {
   struct sock_filter code[] = {
     BPF_STMT(BPF_LD|BPF_W|BPF_ABS, offsetof(struct seccomp_data, arch)),
@@ -55,6 +67,11 @@ static int restrict_calls(void) {
     DENY(add_key), DENY(request_key), DENY(keyctl),
     DENY(setns), DENY(unshare), DENY(open_by_handle_at),
     DENY(sethostname), DENY(setdomainname),
+    // The clock, accounting, the kernel log and execution domains.
+    DENY(settimeofday), DENY(clock_settime), DENY(clock_adjtime), DENY(adjtimex),
+    DENY_CLOCK_SETTIME64 DENY_CLOCK_ADJTIME64
+    DENY(acct), DENY(syslog), DENY(personality), DENY(quotactl), DENY(vhangup),
+    DENY(name_to_handle_at), DENY(fanotify_init), DENY(lookup_dcookie),
     BPF_STMT(BPF_RET|BPF_K, SECCOMP_RET_ALLOW)
   };
   struct sock_fprog prog = {sizeof(code)/sizeof(code[0]), code};
@@ -67,12 +84,16 @@ static int failure(const char *step) {
 }
 
 int main(int argc, char **argv) {
-  if (argc < 2 || argc > 3) return failure("usage");
+  // ROOT, then nothing, an address, --resume, or --ui-test with an address.
+  int uitest = argc == 4 && !strcmp(argv[2], "--ui-test");
+  if (argc < 2 || argc > 4 || (argc == 4 && !uitest)) return failure("usage");
   if (getuid() != 0) return failure("supervisor uid");
   // Settings the launcher passes on; nothing else crosses into the sandbox.
   static const char *keep[] = {"KOSURF_ROTATION", "KOSURF_TOUCH",
       "KOSURF_EINK_FLASH_AREA", "KOSURF_EINK_FAST", "KOSURF_EINK_QUALITY",
-      "KOSURF_EINK_SETTLE_MS", "KOSURF_EINK_FULL_EVERY", NULL};
+      "KOSURF_EINK_SETTLE_MS", "KOSURF_EINK_FULL_EVERY", "KOSURF_EINK_CLEAN",
+      "KOSURF_EINK_FULL", "KOSURF_EINK_FAST_DITHER", "KOSURF_EINK_FRAME_MS",
+      "KOSURF_EINK_DEBUG", NULL};
   char *kept[16];
   int nkept = 0;
   for (int i = 0; keep[i]; i++) {
@@ -84,6 +105,16 @@ int main(int argc, char **argv) {
       kept[nkept++] = kv;
     }
   }
+  // KOReader may have left descriptors open without close-on-exec: none
+  // crosses into the sandbox but standard input, output and error.
+  DIR *dir = opendir("/proc/self/fd");
+  if (!dir) return failure("fd list");
+  struct dirent *ent;
+  while ((ent = readdir(dir))) {
+    int fd = atoi(ent->d_name);
+    if (fd > 2 && fd != dirfd(dir)) close(fd);
+  }
+  closedir(dir);
   const gid_t inet = INET;
   struct rlimit zero = {0, 0};
   if (chroot(argv[1]) || chdir("/")) return failure("chroot");
@@ -113,6 +144,7 @@ int main(int argc, char **argv) {
   if (mkdir("/tmp/run", 0700) && errno != EEXIST) return failure("runtime dir");
   fprintf(stderr, "guard: uid=%u gid=%u groups=%u nnp=1 filter=verified\n",
           getuid(), getgid(), groups[0]);
-  execl("/opt/kosurf/kosurf-wpe", "kosurf-wpe", argc > 2 ? argv[2] : NULL, NULL);
+  execl("/opt/kosurf/kosurf-wpe", "kosurf-wpe", argc > 2 ? argv[2] : NULL,
+        argc > 3 ? argv[3] : NULL, NULL);
   return failure("exec");
 }

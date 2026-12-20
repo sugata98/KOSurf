@@ -957,6 +957,35 @@ static void goodbye(void) {
 }
 
 // The note the KOReader plugin reads when KOSurf closes: why, and the page.
+// The address KOSurf reopens on after sleep, as KOReader keeps it in its
+// settings: the page's address with its query and fragment, unless they
+// may carry sign-in secrets (a sign-in, verification or callback page, a
+// parameter named like a code or token, a fragment holding values), which
+// leaves the address without them. Nothing with a user name or password in
+// it, and nothing but web pages.
+static char *resume_address(const char *uri) {
+  if (!uri || strlen(uri) > 2048 || strpbrk(uri, "\r\n") ||
+      !(g_str_has_prefix(uri, "https://") || g_str_has_prefix(uri, "http://")))
+    return NULL;
+  g_autoptr(GUri) u = g_uri_parse(uri, G_URI_FLAGS_ENCODED, NULL);
+  if (!u || g_uri_get_userinfo(u) || !g_uri_get_host(u)) return NULL;
+  const char *query = g_uri_get_query(u), *fragment = g_uri_get_fragment(u);
+  size_t base = strcspn(uri, "?#");
+  if (!query && !fragment) return g_strdup(uri);
+  static const char *auth_path =
+      "(?i)(log-?in|log-?out|sign-?in|sign-?up|oauth|/auth|callback|verify|"
+      "magic|challenge|/sso|saml|password|reset|confirm|token)";
+  static const char *secret_key =
+      "(?i)(^|[&;])[^=&;]*(code|token|secret|auth|session|sid|key|pass|"
+      "otp|nonce|state|sig|ticket|email|jwt|bearer|credential)[^=&;]*=";
+  g_autofree char *head = g_strndup(uri, base);
+  if (g_regex_match_simple(auth_path, g_uri_get_path(u), 0, 0) ||
+      (query && g_regex_match_simple(secret_key, query, 0, 0)) ||
+      (fragment && strpbrk(fragment, "=&")))
+    return g_steal_pointer(&head);
+  return g_strdup(uri);
+}
+
 static void write_handoff(void) {
   char path[512], tmp[520];
   snprintf(path, sizeof path, "%s/handoff", home);
@@ -965,11 +994,8 @@ static void write_handoff(void) {
   if (!f) return;
   const char *uri = view ? webkit_web_view_get_uri(view) : NULL;
   fprintf(f, "reason=%s\n", quit_reason);
-  // Never copy sign-in query parameters or fragments to KOReader settings.
-  if ((!artifact_mode || is_artifact_url(uri)) && uri &&
-      (g_str_has_prefix(uri, "https://") || g_str_has_prefix(uri, "http://")) &&
-      !strpbrk(uri, "\r\n?#") && !strchr(uri, '@'))
-    fprintf(f, "url=%s\n", uri);
+  g_autofree char *resume = (!artifact_mode || is_artifact_url(uri)) ? resume_address(uri) : NULL;
+  if (resume) fprintf(f, "url=%s\n", resume);
   if (fclose(f) == 0) rename(tmp, path);
 }
 
@@ -1071,8 +1097,9 @@ static int article_applies(const char *uri) {
 // world, with the reader's choice at the time. An artifact's content is in a
 // frame from another site, which only a user script can reach: there the
 // script goes into every frame, the artifact viewer's own page is left as it
-// is, and switching later is a message passed down the frames. Messages
-// carry a token only KOSurf knows, so the page cannot switch the format.
+// is, and switching later is a message passed down the frames. A frame takes
+// it only from the frame above it, with a token KOSurf makes for the
+// session, so a page can't switch the frames around it.
 static WebKitUserContentManager *page_content;
 static WebKitUserScript *article_user_script;
 static char article_token[33];
@@ -1096,8 +1123,10 @@ static void install_article_script(void) {
       "    for (const f of document.querySelectorAll('iframe'))\n"
       "      try { f.contentWindow.postMessage({kosurfArticle: token, on}, '*'); } catch (e) {}\n"
       "  };\n"
+      "  // Only from the frame above: a frame can't switch its parent.\n"
       "  window.addEventListener('message', (e) => {\n"
-      "    if (e.data && e.data.kosurfArticle === token) window.kosurfArticleSet(!!e.data.on);\n"
+      "    if (window !== top && e.source === window.parent && e.data &&\n"
+      "        e.data.kosurfArticle === token) window.kosurfArticleSet(!!e.data.on);\n"
       "  });\n"
       "  if (%s && ok && own) window.kosurfArticle(true);\n"
       "})();",
@@ -1231,6 +1260,10 @@ static void set_rotation(int r) {
   if (kb_visible) { kb_visible = 0; cancel_focus(); }
   alloc_canvas();
   relayout();
+  if (picker_open) {  // the picker moves with the screen: measure it again
+    pick_x0 = pick_y0 = pick_x1 = pick_y1 = 0;
+    g_timeout_add(150, measure_picker, NULL);
+  }
   fill(0, 0, LW, LH, 255);
   present(0, 0, LW, LH);
   if (ek.clean) ek.clean(1);
@@ -1682,6 +1715,52 @@ static void st_loaded(WebKitWebView *v, WebKitLoadEvent ev, gpointer d) {
   if (ev == WEBKIT_LOAD_FINISHED && !started++) g_timeout_add(1500, st_next, NULL);
 }
 
+// The first page, once the profile is ready.
+static const char *first_address;
+static gboolean first_direct;
+
+static void start_browsing(void) {
+  if (first_direct) webkit_web_view_load_uri(view, first_address);
+  else if (first_address && *first_address) go_to(first_address);
+  else webkit_web_view_load_uri(view, start_page);
+}
+
+// Artifact mode accepts the artifact site's cookies in Claude's pages, and
+// they stay in the profile. A normal launch removes them before loading
+// anything, so they reach no page outside artifact mode, whatever WebKit
+// does with third-party cookies it already has.
+static void artifact_cookies_removed(GObject *o, GAsyncResult *r, gpointer d) {
+  (void)d;
+  webkit_website_data_manager_remove_finish(WEBKIT_WEBSITE_DATA_MANAGER(o), r, NULL);
+  start_browsing();
+}
+
+static void artifact_cookies_found(GObject *o, GAsyncResult *r, gpointer d) {
+  (void)d;
+  WebKitWebsiteDataManager *m = WEBKIT_WEBSITE_DATA_MANAGER(o);
+  GList *records = webkit_website_data_manager_fetch_finish(m, r, NULL), *artifact = NULL;
+  for (GList *l = records; l; l = l->next) {
+    const char *name = webkit_website_data_get_name(l->data);
+    if (name && (!strcmp(name, "claudeusercontent.com") ||
+                 g_str_has_suffix(name, ".claudeusercontent.com")))
+      artifact = g_list_prepend(artifact, l->data);
+  }
+  if (artifact) {
+    printf("removing the artifact site's cookies\n");
+    webkit_website_data_manager_remove(m, WEBKIT_WEBSITE_DATA_COOKIES, artifact, NULL,
+                                       artifact_cookies_removed, NULL);
+  } else {
+    start_browsing();
+  }
+  g_list_free(artifact);
+  g_list_free_full(records, (GDestroyNotify)webkit_website_data_unref);
+}
+
+static void forget_artifact_cookies(WebKitWebsiteDataManager *m) {
+  webkit_website_data_manager_fetch(m, WEBKIT_WEBSITE_DATA_COOKIES, NULL,
+                                    artifact_cookies_found, NULL);
+}
+
 // ---------------------------------------------------------------- main
 
 int main(int argc, char **argv) {
@@ -1806,9 +1885,10 @@ int main(int argc, char **argv) {
   } else {
     open_input();
     if (touch_fd < 0) { fprintf(stderr, "no touch screen\n"); return 6; }
-    if (artifact_requested || resumed) webkit_web_view_load_uri(view, address);
-    else if (address && *address) go_to(address);
-    else webkit_web_view_load_uri(view, start_page);
+    first_address = address;
+    first_direct = artifact_requested || resumed;
+    if (artifact_mode) start_browsing();
+    else forget_artifact_cookies(webkit_network_session_get_website_data_manager(session));
   }
   g_main_loop_run(loop);
   if (artifact_mode)
@@ -1821,5 +1901,5 @@ int main(int argc, char **argv) {
   if (!selftest) write_handoff();
   goodbye();
   printf("%lld closed (%s) after %d frames\n", now_ms(), quit_reason, frames);
-  return selftest && (page_stopped || (!bench && !st_passed)) ? 7 : 0;
+  return selftest && (page_stopped || (!bench && !uitest && !st_passed)) ? 7 : 0;
 }
