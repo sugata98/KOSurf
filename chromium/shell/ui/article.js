@@ -22,7 +22,8 @@
 
   const MARK = 'data-kosurf-article';
   const STEPS = 8;
-  const STEP_MS = 900;
+  const STEP_MS = 800;
+  const PASSES = 2;
   // Things that are not reading: kept out of the article.
   const CHROME = 'nav[aria-label*="breadcrumb" i], aside, [role=complementary],' +
       ' [role=banner] nav, [aria-label*="share" i], [class*="newsletter" i],' +
@@ -157,23 +158,6 @@ html[${MARK}] * { transition: none !important; scroll-behavior: auto !important;
 [${MARK}~=root] a.btn { color: white !important; background: #103e40 !important; }
 [${MARK}~=root] :is(.meter, .bar .t) { background: #eee !important; border: 1px solid; height: .72em !important; }
 [${MARK}~=root] :is(.meter, .bar .t) i { background: #124846 !important; }
-[${MARK}~=root] [${MARK}~=slides] { background: white !important; filter: none !important; border: 0 !important; padding: 0 !important; }
-[${MARK}~=slides] svg { filter: none !important; margin: 0 !important; }
-[${MARK}~=slides] svg :is([fill="#5a6ff0"], [fill="#3b4fd8"]) { fill: #374899 !important; }
-[${MARK}~=slides] svg [fill="#4fc1c6"] { fill: #06504d !important; }
-[${MARK}~=slides] svg [fill="#2a2a1a"] { fill: #fffbe3 !important; }
-[${MARK}~=slides] svg [stroke="#4fc1c6"] { stroke: #06504d !important; }
-[${MARK}~=slides] svg [stroke="#f7e463"] { stroke: #694204 !important; }
-[${MARK}~=slides] svg * { animation: none !important; }
-[${MARK}~=slides] svg text { fill: #17282b !important; }
-[${MARK}~=slides] svg :is(rect, ellipse, path):is([fill="#1a2760"],[fill="#22317a"],[fill="#10343a"]) { fill: #e5efee !important; }
-[${MARK}~=slides] .keyrow { opacity: 1 !important; }
-[${MARK}~=slides] .draw { stroke-dashoffset: 0 !important; }
-[${MARK}~=slides] circle:has(animateMotion) { visibility: hidden; }
-[${MARK}~=slides] #tokens circle { visibility: visible; }
-[${MARK}~=root] .pills button { width: 47% !important; }
-[${MARK}~=root] .src { border-top: .32em solid #144f4a; padding-top: .85em; font-family: sans-serif !important; }
-[${MARK}~=root] .fig b { color: #124846 !important; }
 [${MARK}~=root] [${MARK}~=player] button.play { background: #103e40 !important; color: white !important; }
 `;
 
@@ -295,7 +279,7 @@ html[${MARK}] * { transition: none !important; scroll-behavior: auto !important;
           el.querySelectorAll(MEDIA).length === 1 &&
           !el.matches('button, a, input, select, textarea')) {
         mark(el, 'figure');
-        if (dark(own)) mark(el, 'dark');
+        if (dark(seenOn(el))) mark(el, 'dark');
         skip.add(el);
         continue;
       }
@@ -321,19 +305,25 @@ html[${MARK}] * { transition: none !important; scroll-behavior: auto !important;
     }
   }
 
-  // Motion: one-off entrances are shown finished; anything that loops is
-  // held still, and its diagram gets Play, Back and Next.
+  // Finish page entrances and sample diagram timelines on demand.
   function holdMotion() {
-    for (const animation of document.getAnimations()) hold(animation);
+    const changed = new Set();
+    for (const animation of document.getAnimations()) {
+      const player = hold(animation);
+      if (player) changed.add(player);
+    }
+    for (const player of changed) player.show();
   }
   function hold(animation) {
     if (held.some((h) => h.animation === animation)) return;
     const effect = animation.effect;
     const target = effect && effect.target;
-    if (!target || has(target, 'player')) return;
+    if (!(target instanceof Element) || target.closest(`[${MARK}~=player]`)) return;
     held.push({ animation, time: animation.currentTime, running: animation.playState === 'running' });
     const timing = effect.getComputedTiming();
-    if (Number.isFinite(timing.endTime) && timing.iterations !== Infinity) {
+    // Keep one-shot chart draws seekable, finish ordinary entrance effects.
+    const diagram = target.closest('svg, figure, [role="img"]');
+    if (Number.isFinite(timing.endTime) && (!diagram || timing.duration < 350)) {
       try { animation.finish(); } catch { animation.pause(); }
       return;
     }
@@ -346,6 +336,7 @@ html[${MARK}] * { transition: none !important; scroll-behavior: auto !important;
       players.set(group, player);
     }
     player.add(animation);
+    return player;
   }
   function groupOf(target) {
     let el = target;
@@ -354,19 +345,24 @@ html[${MARK}] * { transition: none !important; scroll-behavior: auto !important;
     }
     const figure = el.closest(`[${MARK}~=figure]`);
     if (figure) return figure;
+    if (el instanceof SVGElement && el.getBoundingClientRect().width >= 200) return el;
     for (let e = el; e && e !== document.body; e = e.parentElement) {
       const box = e.getBoundingClientRect();
       if (box.width * box.height > 40000) return e;
     }
     return null;
   }
-  function makePlayer(group, count = STEPS, paintFrame, initial = 0, delay = STEP_MS) {
+  function makePlayer(group) {
+    const count = STEPS;
+    const tracks = [];
     const animations = [];
     const bar = document.createElement('div');
     bar.setAttribute(MARK, 'player');
     bar.setAttribute('role', 'group');
     bar.setAttribute('aria-label', 'Diagram motion');
-    let step = initial;
+    let step = 0;
+    let pass = 1;
+    let paused = false;
     let timer = null;
     const button = (label, fn) => {
       const b = document.createElement('button');
@@ -381,7 +377,7 @@ html[${MARK}] * { transition: none !important; scroll-behavior: auto !important;
       return (t.delay || 0) + (t.duration || 0);
     }), 1);
     const show = () => {
-      if (paintFrame) paintFrame(step);
+      for (const track of tracks) track(step / count);
       const t = (span() * step) / count;
       for (const a of animations) a.currentTime = t;
       back.disabled = step === 0;
@@ -395,17 +391,18 @@ html[${MARK}] * { transition: none !important; scroll-behavior: auto !important;
       if (activeStop === stop) activeStop = null;
       play.textContent = step === count - 1 ? 'Replay' : 'Play';
     };
-    const go = (to) => { activeStop?.(); step = Math.max(0, Math.min(count - 1, to)); show(); };
+    const go = (to) => { activeStop?.(); paused = false; pass = 1; step = Math.max(0, Math.min(count - 1, to)); show(); };
     const play = button('Play', () => {
-      if (timer) { stop(); show(); return; }
-      if (step === count - 1) step = 0;
+      if (timer) { stop(); paused = true; return; }
+      if (step === count - 1 || !paused) { step = 0; pass = 1; }
+      paused = false;
       activeStop?.();
       activeStop = stop;
       timer = setInterval(() => {
-        step++;
-        if (step >= count - 1) stop();
+        if (++step === count) { step = 0; pass++; }
+        if (step === count - 1 && pass === PASSES) stop();
         show();
-      }, delay);
+      }, STEP_MS);
       show();
     });
     play.className = 'play';
@@ -413,112 +410,65 @@ html[${MARK}] * { transition: none !important; scroll-behavior: auto !important;
     const next = button('Next', () => go(step + 1));
     const status = document.createElement('span');
     bar.appendChild(status);
-    group.after(bar);
-    if (paintFrame) show();
+    const container = group.closest('a, button') || group;
+    container.after(bar);
+    show();
     added.push(bar);
     return {
-      add(animation) { animations.push(animation); show(); },
-      stop, go,
+      show,
+      add(animation) { animations.push(animation); },
+      track(fn) { tracks.push(fn); show(); },
+      stop,
     };
   }
   function prepareDiagrams(root) {
     // Freeze SVG timelines too. Web Animations does not report SMIL.
-    const saved = new Map();
-    for (const svg of root.querySelectorAll('svg')) {
-      if (svg.ownerSVGElement || !svg.querySelector('animateMotion, animate, animateTransform')) continue;
-      const paused = svg.animationsPaused();
-      const time = svg.getCurrentTime();
-      svg.pauseAnimations();
-      saved.set(svg, time);
-      cleanup.push(() => {
-        svg.setCurrentTime(time);
-        if (!paused) svg.unpauseAnimations();
-      });
-    }
-    prepareMigration(root, saved);
-    for (const svg of saved.keys()) {
-      const group = groupOf(svg);
-      if (!group || players.has(group)) continue;
-      let duration = 0;
-      for (const anim of svg.querySelectorAll('animateMotion, animate, animateTransform')) {
-        try { duration = Math.max(duration, anim.getSimpleDuration()); } catch { /* indefinite */ }
+    const saved = new WeakSet();
+    const scan = () => {
+      for (const svg of root.querySelectorAll('svg')) {
+        if (saved.has(svg)) continue;
+        if (svg.ownerSVGElement || !svg.querySelector('animateMotion, animate, animateTransform')) continue;
+        const paused = svg.animationsPaused();
+        const time = svg.getCurrentTime();
+        const group = groupOf(svg);
+        if (!group) continue;
+        let duration = 0;
+        for (const anim of svg.querySelectorAll('animateMotion, animate, animateTransform')) {
+          try { duration = Math.max(duration, anim.getSimpleDuration() + Math.max(0, anim.getStartTime())); } catch { /* indefinite */ }
+        }
+        if (duration > 0 && Number.isFinite(duration)) {
+          svg.pauseAnimations();
+          saved.add(svg);
+          cleanup.push(() => {
+            svg.setCurrentTime(time);
+            if (!paused) svg.unpauseAnimations();
+          });
+          if (!players.has(group)) players.set(group, makePlayer(group));
+          players.get(group).track(progress => svg.setCurrentTime(duration * progress));
+        }
       }
-      if (duration > 0 && Number.isFinite(duration))
-        players.set(group, makePlayer(group, STEPS, i => svg.setCurrentTime(duration * i / STEPS)));
-    }
+    };
+    scan();
+    // Some artifacts mount their drawings after the initial document load.
+    const observer = new MutationObserver(records => {
+      if (!on) return;
+      for (const record of records) {
+        for (const el of record.addedNodes) {
+          if (el.nodeType !== 1 || el.closest(`[${MARK}~=player]`)) continue;
+          if (el.matches('svg, animateMotion, animate, animateTransform') ||
+              el.querySelector('svg, animateMotion, animate, animateTransform')) {
+            scan();
+            holdMotion();
+            return;
+          }
+        }
+      }
+    });
+    observer.observe(root, { childList: true, subtree: true });
+    cleanup.push(() => observer.disconnect());
     const stop = () => activeStop?.();
     document.addEventListener('visibilitychange', stop);
     cleanup.push(() => document.removeEventListener('visibilitychange', stop));
-  }
-
-  // The local migration explainer has authored semantic steps. CSS timing
-  // alone cannot infer its phase selector, row order or staggered lanes.
-  function prepareMigration(root, saved) {
-    if (location.protocol !== 'file:') return;
-    const all = selector => Array.from(root.querySelectorAll(selector));
-    const stages = all('.stage');
-    const db = all('#pgGrid .pgdb');
-    const ring = root.querySelector('.fdbring');
-    const rows = all('#keyRows .keyrow');
-    const phases = all('#phasePills button[type=button][aria-pressed]');
-    const tokens = all('#tokens circle');
-    const curves = all('#queueSvg .draw');
-    if (stages.length !== 5 || db.length !== 77 || !ring || rows.length !== 5 ||
-        phases.length !== 4 || tokens.length !== 10 || curves.length !== 2 ||
-        !stages[2].querySelector('#phaseSvg') || !root.querySelector('#phaseNote')) return;
-
-    for (const stage of stages) mark(stage, 'slides');
-    for (const el of [...db, ring, ...rows, ...tokens, ...curves]) {
-      const before = el.getAttribute('style');
-      cleanup.push(() => before === null ? el.removeAttribute('style') : el.setAttribute('style', before));
-    }
-    const slides = (index, count, paint, start, delay) => {
-      const player = makePlayer(stages[index], count, paint, start, delay);
-      players.set(stages[index], player);
-      return player;
-    };
-    slides(0, 4, i => {
-      db.forEach((el, j) => el.style.opacity = j < i * 26 ? '.18' : '1');
-      ring.style.opacity = i ? '1' : '.35';
-    }, 0, 1800);
-    slides(1, rows.length, i => {
-      rows.forEach((el, j) => el.style.visibility = j <= i ? 'visible' : 'hidden');
-    }, rows.length - 1, 1500);
-
-    // Use the article's own selector to keep the text, bar and drawing
-    // together. Selecting a phase also stops its six-second autoplay.
-    const current = () => phases.findIndex(el => el.getAttribute('aria-pressed') === 'true');
-    let selecting = false;
-    const phase = slides(2, phases.length, i => {
-      if (selecting) return;
-      selecting = true;
-      try { phases[i].click(); } finally { selecting = false; }
-    }, Math.max(0, current()), 6000);
-    const sync = () => {
-      if (selecting || current() < 0) return;
-      selecting = true;
-      try { phase.go(current()); } finally { selecting = false; }
-    };
-    const pills = phases[0].parentElement;
-    pills.addEventListener('click', sync);
-    cleanup.push(() => pills.removeEventListener('click', sync));
-
-    // Temporarily detach motion paths so each token has a fixed lane.
-    for (const motion of all('#tokens animateMotion')) {
-      const parent = motion.parentNode;
-      motion.remove();
-      cleanup.push(() => parent.appendChild(motion));
-    }
-    slides(3, 7, i => tokens.forEach((el, j) => {
-      const lane = Math.max(0, Math.min(2, i - Math.floor(j / 2)));
-      el.style.cx = (30 + 28 * (j % 5) + 225 * lane) + 'px';
-      el.style.cy = (55 + 26 * (j % 3)) + 'px';
-    }), 0, 1300);
-    slides(4, 3, i => curves.forEach((el, j) => {
-      el.style.visibility = i === 2 || i === j ? 'visible' : 'hidden';
-    }), 2, 2400);
-    saved.delete(stages[2].querySelector('svg'));
-    saved.delete(stages[3].querySelector('svg'));
   }
 
   function onAnimationStart() {
@@ -594,9 +544,6 @@ html[${MARK}] * { transition: none !important; scroll-behavior: auto !important;
 
   window.kosurfArticle = (want) => {
     if (!document.body) return on;
-    // An authored edition already provides its own players and layout.
-    if (!on && document.querySelector('#phaseSvg .phaseFrame') &&
-        document.querySelectorAll('.stage .step').length === 5) return false;
     if (on) disable();
     if (want) enable();
     return on;

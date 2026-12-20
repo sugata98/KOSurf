@@ -78,19 +78,24 @@ svg.icon {
    menu list, and by keyboard.html for text fields on web pages. */
 .keyboard {
   display: grid;
-  grid-template-columns: repeat(10, 1fr);
+  grid-template-columns: repeat(20, minmax(0, 1fr));
   gap: 8px;
   padding: 24px 0 0;
 }
 .keyboard[hidden] { display: none; }
 .keyboard button {
+  grid-column: span 2;
+  padding: 0;
   min-width: 0;
   min-height: var(--target);
   border: var(--line) solid var(--ink);
   border-radius: 16px;
   font-size: 40px;
 }
-.keyboard button.wide { grid-column: span 2; }
+.keyboard button.wide { grid-column: span 3; }
+.keyboard button.space { grid-column: span 6; }
+.keyboard button[data-letter="a"] { grid-column: 2 / span 2; }
+.keyboard button[data-key="shift"] { grid-column: 1 / span 3; }
 .keyboard button[data-key=symbols] { font-weight: 700; }
 .keyboard button.label { font-size: 30px; }
 .keyboard button.open { font-weight: 700; background: var(--ink); color: var(--paper); }

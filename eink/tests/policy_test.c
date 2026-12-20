@@ -186,7 +186,24 @@ static void slow_motion_finishes_with_one_flash(void) {
   CHECK(count_kind(KE_FULL) == 1);
 }
 
+static void two_pass_article_playback(void) {
+  for (int h = 600; h <= H; h += H - 600) {
+    ke_policy p = fresh(5);
+    p.config.flash_percent = 75;
+    p.config.settle_ms = 1600;
+    for (int i = 0; i < 16; ++i) {
+      long long t = 10000 + i * 800;
+      ke_policy_damage(&p, (ke_rect){0, 0, W, h}, t);
+      run_ticks(&p, t + 50, t + 799);
+      CHECK(count_kind(KE_FULL) == 0);
+    }
+    run_ticks(&p, 22800, 28000);
+    CHECK(count_kind(KE_FULL) == 1);
+  }
+}
+
 int main(void) {
+  two_pass_article_playback();
   settled_page_flash();
   slow_motion_finishes_with_one_flash();
   lone_change_is_shown_at_once();
