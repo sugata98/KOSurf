@@ -26,6 +26,11 @@ local Kosurf = WidgetContainer:extend{
 
 function Kosurf:init()
     self.settings = G_reader_settings:readSetting("kosurf", {})
+    local resume = Launcher.resume_url(self.settings.last_url)
+    if resume ~= self.settings.last_url then
+        self.settings.last_url = resume
+        self:save()
+    end
     self.ui.menu:registerToMainMenu(self)
 end
 
