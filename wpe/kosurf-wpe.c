@@ -1161,6 +1161,8 @@ static JSCContext *article_values;   // for the replies' values
 
 static void install_article_script(void) {
   if (!article_script || !page_content) return;
+  // Artifacts, and the self-test's nested frames.
+  gboolean all_frames = artifact_mode || selftest;
   if (article_user_script) {
     webkit_user_content_manager_remove_script(page_content, article_user_script);
     g_clear_pointer(&article_user_script, webkit_user_script_unref);
@@ -1185,9 +1187,9 @@ static void install_article_script(void) {
       "    }\n"
       "  })();\n"
       "})();",
-      article_script, artifact_mode ? "true" : "false", article_on ? "true" : "false");
+      article_script, all_frames ? "true" : "false", article_on ? "true" : "false");
   article_user_script = webkit_user_script_new_for_world(js,
-      artifact_mode ? WEBKIT_USER_CONTENT_INJECT_ALL_FRAMES : WEBKIT_USER_CONTENT_INJECT_TOP_FRAME,
+      all_frames ? WEBKIT_USER_CONTENT_INJECT_ALL_FRAMES : WEBKIT_USER_CONTENT_INJECT_TOP_FRAME,
       WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_END, "kosurf-article", NULL, NULL);
   webkit_user_content_manager_add_script(page_content, article_user_script);
 }
@@ -1748,6 +1750,53 @@ static void st_report(GObject *o, GAsyncResult *r, gpointer d) {
   g_free(s);
 }
 
+// Article mode in nested frames: the middle frame's own script tries to
+// switch the frame below (through the handler, old-style messages and the
+// function); nothing may change. Then KOSurf switches it on and off, and
+// both frames must follow.
+static char *st_frames[3];  // frame states: after the attempts, on, off
+static int st_frames_ok;
+
+static void st_frames_read(GObject *o, GAsyncResult *r, gpointer slot) {
+  JSCValue *v = webkit_web_view_evaluate_javascript_finish(WEBKIT_WEB_VIEW(o), r, NULL);
+  st_frames[GPOINTER_TO_INT(slot)] = v ? jsc_value_to_string(v) : g_strdup("?");
+  if (v) g_object_unref(v);
+}
+
+static void st_frames_ask(int slot) {
+  webkit_web_view_evaluate_javascript(view,
+      "['a','b','channel','function'].map(k => k + '=' + (window.frameState || {})[k]).join(' ')", -1,
+                                      NULL, NULL, NULL, st_frames_read, GINT_TO_POINTER(slot));
+}
+
+// One self-test tick of the frame test; FALSE when it is over. Ticks are
+// 1.5 s apart, and pages load slowly under emulation.
+static gboolean st_frames_step(int tick) {
+  switch (tick) {
+    case 8: st_frames_ask(0); break;
+    case 9: article_on = 1; apply_article(1); break;
+    case 13: st_frames_ask(1); break;
+    case 14: article_on = 0; apply_article(0); break;
+    case 18: st_frames_ask(2); break;
+    case 19: {
+      static const char *want[3] = {
+        "a=false b=false channel=undefined function=undefined",
+        "a=true b=true channel=undefined function=undefined",
+        "a=false b=false channel=undefined function=undefined"};
+      static const char *when[3] = {"after the page's attempts", "switched on", "switched off"};
+      st_frames_ok = 1;
+      for (int i = 0; i < 3; i++) {
+        int same = !g_strcmp0(st_frames[i], want[i]);
+        if (!same) st_frames_ok = 0;
+        printf("self-test frames %s: %s%s\n", when[i], st_frames[i] ? st_frames[i] : "(none)",
+               same ? "" : " WRONG");
+      }
+      return FALSE;
+    }
+  }
+  return TRUE;
+}
+
 static gboolean st_next(gpointer d) {
   (void)d;
   // CSS (x, y) on the test page -> logical pixels.
@@ -1769,7 +1818,7 @@ static gboolean st_next(gpointer d) {
         "JSON.stringify({value:document.querySelector('input').value,"
         "clicked:document.title,touches:window.touchCount|0})",
         -1, NULL, NULL, NULL, st_report, NULL);
-  } else {
+  } else if (step == 4 + (int)G_N_ELEMENTS(typed)) {
     char path[512];
     snprintf(path, sizeof path, "%s/self-test.pgm", home);
     FILE *f = fopen(path, "wb");
@@ -1778,6 +1827,9 @@ static gboolean st_next(gpointer d) {
       for (int i = 0; i < PW * PH; i++) fputc(fb[(size_t)i * 4 + 1], f);
       fclose(f);
     }
+    article_on = 0;
+    webkit_web_view_load_uri(view, "file://" ENGINE_DIR "/articles/test/top.html");
+  } else if (!st_frames_step(step - 5 - (int)G_N_ELEMENTS(typed))) {
     g_main_loop_quit(loop);
     return G_SOURCE_REMOVE;
   }
@@ -2062,5 +2114,5 @@ int main(int argc, char **argv) {
   goodbye();
   printf("%lld closed (%s) after %d frames\n", now_ms(), quit_reason, frames);
   return selftest && (page_stopped || resume_failures ||
-                      (!bench && !uitest && !st_passed)) ? 7 : 0;
+                      (!bench && !uitest && (!st_passed || !st_frames_ok))) ? 7 : 0;
 }

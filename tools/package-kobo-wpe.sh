@@ -53,6 +53,9 @@ install -m 755 "$tmp/kosurf-wpe" "$opt/kosurf-wpe"
 install -m 644 "$ink" "$opt/libkosurf-eink.so"
 install -m 644 "$src"/wpe/{start.html,self-test.html,bench.html} "$opt/"
 install -m 644 "$src"/preview/articles/{a,b}.html "$opt/articles/"
+# --self-test's nested frames (Article mode applies under articles/ only).
+install -d "$opt/articles/test"
+install -m 644 "$src"/wpe/frame-test/{top,a,b}.html "$opt/articles/test/"
 # The toolbar and menu: the same pages as the Chromium build.
 mkdir -p "$opt/ui/fonts"
 install -m 644 "$src"/chromium/shell/ui/{toolbar.html,toolbar.js,bridge.js,keyboard.js,kosurf.css,article.js} "$opt/ui/"
