@@ -960,6 +960,27 @@ static void goodbye(void) {
 // parameter named like a code or token, a fragment holding values), which
 // leaves the address without them. Nothing with a user name or password in
 // it, and nothing but web pages.
+// Whether a query may carry sign-in data, judged conservatively: any
+// parameter named like a secret (after decoding the name), any name that
+// does not decode, and any long value (assertions and tokens are long).
+static gboolean query_may_hold_secrets(const char *query) {
+  static const char *secret_name =
+      "(?i)(code|token|secret|auth|session|sid|key|pass|otp|nonce|state|sig|"
+      "ticket|mail|jwt|bearer|credential|saml|assert|response|grant|access|"
+      "refresh|login|user)";
+  g_auto(GStrv) params = g_regex_split_simple("[&;]", query, 0, 0);
+  for (int i = 0; params[i]; i++) {
+    const char *eq = strchr(params[i], '=');
+    g_autofree char *raw = eq ? g_strndup(params[i], eq - params[i]) : g_strdup(params[i]);
+    for (char *c = raw; *c; c++) if (*c == '+') *c = ' ';
+    g_autofree char *name = g_uri_unescape_string(raw, NULL);
+    if (!name || g_regex_match_simple(secret_name, name, 0, 0) ||
+        (eq && strlen(eq + 1) > 128))
+      return TRUE;
+  }
+  return FALSE;
+}
+
 static char *resume_address(const char *uri) {
   if (!uri || strlen(uri) > 2048 || strpbrk(uri, "\r\n") ||
       !(g_str_has_prefix(uri, "https://") || g_str_has_prefix(uri, "http://")))
@@ -971,16 +992,47 @@ static char *resume_address(const char *uri) {
   if (!query && !fragment) return g_strdup(uri);
   static const char *auth_path =
       "(?i)(log-?in|log-?out|sign-?in|sign-?up|oauth|/auth|callback|verify|"
-      "magic|challenge|/sso|saml|password|reset|confirm|token)";
-  static const char *secret_key =
-      "(?i)(^|[&;])[^=&;]*(code|token|secret|auth|session|sid|key|pass|"
-      "otp|nonce|state|sig|ticket|email|jwt|bearer|credential)[^=&;]*=";
+      "magic|challenge|/sso|saml|password|reset|confirm|token|acs)";
   g_autofree char *head = g_strndup(uri, base);
   if (g_regex_match_simple(auth_path, g_uri_get_path(u), 0, 0) ||
-      (query && g_regex_match_simple(secret_key, query, 0, 0)) ||
+      (query && query_may_hold_secrets(query)) ||
       (fragment && strpbrk(fragment, "=&")))
     return g_steal_pointer(&head);
   return g_strdup(uri);
+}
+
+// The resume address, checked by --self-test.
+static int resume_failures;
+
+static int check_resume_addresses(void) {
+  g_autofree char *long_value = g_strnfill(200, 'x');
+  g_autofree char *long_uri = g_strdup_printf("https://example.com/p?q=%s", long_value);
+  const struct { const char *in, *out; } cases[] = {
+    {"https://example.com/wiki/Page", "https://example.com/wiki/Page"},
+    {"https://example.com/search?q=kobo+browser#top", "https://example.com/search?q=kobo+browser#top"},
+    {"https://example.com/a?SAMLResponse=PHNhbWxwOlJlc3BvbnNl", "https://example.com/a"},
+    {"https://example.com/a?%53AMLResponse=PHNhbWxw", "https://example.com/a"},
+    {"https://example.com/a?RelayState=abc&page=2", "https://example.com/a"},
+    {"https://example.com/a?%73ession=1", "https://example.com/a"},
+    {"https://example.com/a?bad%ZZname=1", NULL},  // GLib refuses the address
+    {"https://idp.example.com/saml2/acs?page=1", "https://idp.example.com/saml2/acs"},
+    {"https://example.com/cb?code=abc", "https://example.com/cb"},
+    {"https://example.com/p#access_token=abc", "https://example.com/p"},
+    {long_uri, "https://example.com/p"},
+    {"https://user:pw@example.com/", NULL},
+    {"file:///etc/passwd", NULL},
+  };
+  int failed = 0;
+  for (size_t i = 0; i < G_N_ELEMENTS(cases); i++) {
+    g_autofree char *got = resume_address(cases[i].in);
+    if (g_strcmp0(got, cases[i].out)) {
+      failed++;
+      printf("self-test resume address FAIL %s -> %s\n", cases[i].in, got ? got : "(none)");
+    }
+  }
+  printf("self-test resume addresses: %d of %d right\n",
+         (int)G_N_ELEMENTS(cases) - failed, (int)G_N_ELEMENTS(cases));
+  return failed;
 }
 
 static void write_handoff(void) {
@@ -1093,13 +1145,19 @@ static int article_applies(const char *uri) {
 // ui/article.js goes into each page as a user script in KOSurf's isolated
 // world, with the reader's choice at the time. An artifact's content is in a
 // frame from another site, which only a user script can reach: there the
-// script goes into every frame, the artifact viewer's own page is left as it
-// is, and switching later is a message passed down the frames. A frame takes
-// it only from the frame above it, with a token KOSurf makes for the
-// session, so a page can't switch the frames around it.
+// script goes into every frame and the artifact viewer's own page is left
+// as it is.
+//
+// Switching later reaches every frame through a message handler that exists
+// only in that isolated world: each frame asks KOSurf for the setting, with
+// what it shows now, and gets the answer when the setting changes. Pages
+// can neither see the handler nor send on it, so no page can switch a frame,
+// and nothing passes through the page that it could read or copy.
 static WebKitUserContentManager *page_content;
 static WebKitUserScript *article_user_script;
-static char article_token[33];
+static GPtrArray *article_waiting;  // WebKitScriptMessageReply, one per frame
+static JSCContext *article_values;   // for the replies' values
+#define ARTICLE_WAITING_MAX 256
 
 static void install_article_script(void) {
   if (!article_script || !page_content) return;
@@ -1107,50 +1165,78 @@ static void install_article_script(void) {
     webkit_user_content_manager_remove_script(page_content, article_user_script);
     g_clear_pointer(&article_user_script, webkit_user_script_unref);
   }
-  if (!article_token[0])
-    for (int i = 0; i < 32; i++) article_token[i] = "0123456789abcdef"[g_random_int_range(0, 16)];
   g_autofree char *js = g_strdup_printf(
       "%s\n;(() => {\n"
-      "  const token = '%s', frames = %s;\n"
+      "  const frames = %s;\n"
       "  const ok = /^https?:$/.test(location.protocol) ||\n"
       "      location.href.startsWith('file://" ENGINE_DIR "/articles/');\n"
-      "  const own = !frames || window !== top;\n"
-      "  window.kosurfArticleSet = (on) => {\n"
-      "    if (ok && own) window.kosurfArticle(on);\n"
-      "    for (const f of document.querySelectorAll('iframe'))\n"
-      "      try { f.contentWindow.postMessage({kosurfArticle: token, on}, '*'); } catch (e) {}\n"
-      "  };\n"
-      "  // Only from the frame above: a frame can't switch its parent.\n"
-      "  window.addEventListener('message', (e) => {\n"
-      "    if (window !== top && e.source === window.parent && e.data &&\n"
-      "        e.data.kosurfArticle === token) window.kosurfArticleSet(!!e.data.on);\n"
-      "  });\n"
-      "  if (%s && ok && own) window.kosurfArticle(true);\n"
+      "  const own = ok && (!frames || window !== top);\n"
+      "  let shown = %s;\n"
+      "  if (shown && own) window.kosurfArticle(true);\n"
+      "  const handler = window.webkit && webkit.messageHandlers &&\n"
+      "      webkit.messageHandlers.kosurfArticle;\n"
+      "  if (!handler) return;\n"
+      "  (async () => {\n"
+      "    for (;;) {\n"
+      "      let on;\n"
+      "      try { on = await handler.postMessage(shown); } catch (e) { return; }\n"
+      "      if (on === 'again') { if (shown && own) window.kosurfArticle(true); continue; }\n"
+      "      if (!!on !== shown) { shown = !!on; if (own) window.kosurfArticle(shown); }\n"
+      "    }\n"
+      "  })();\n"
       "})();",
-      article_script, article_token, artifact_mode ? "true" : "false",
-      article_on ? "true" : "false");
+      article_script, artifact_mode ? "true" : "false", article_on ? "true" : "false");
   article_user_script = webkit_user_script_new_for_world(js,
       artifact_mode ? WEBKIT_USER_CONTENT_INJECT_ALL_FRAMES : WEBKIT_USER_CONTENT_INJECT_TOP_FRAME,
       WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_END, "kosurf-article", NULL, NULL);
   webkit_user_content_manager_add_script(page_content, article_user_script);
 }
 
-static void article_applied(GObject *o, GAsyncResult *r, gpointer d) {
-  (void)d;
-  g_autoptr(GError) error = NULL;
-  JSCValue *v = webkit_web_view_evaluate_javascript_finish(WEBKIT_WEB_VIEW(o), r, &error);
-  g_autofree char *s = v ? jsc_value_to_string(v) : NULL;
-  if (v) g_object_unref(v);
-  printf("article: %s\n", s ? s : error ? error->message : "?");
+static void article_reply(WebKitScriptMessageReply *reply, gboolean again) {
+  JSCValue *v = again ? jsc_value_new_string(article_values, "again")
+                      : jsc_value_new_boolean(article_values, article_on);
+  webkit_script_message_reply_return_value(reply, v);
+  g_object_unref(v);
+}
+
+// Answers every waiting frame: with the setting, or "again" to apply it
+// once more over content that arrived late.
+static void article_tell_frames(gboolean again) {
+  if (!article_waiting) return;
+  g_autoptr(GPtrArray) waiting = article_waiting;
+  article_waiting = g_ptr_array_new_with_free_func((GDestroyNotify)webkit_script_message_reply_unref);
+  for (guint i = 0; i < waiting->len; i++) article_reply(waiting->pdata[i], again);
+}
+
+static gboolean on_article_message(WebKitUserContentManager *m, JSCValue *shown,
+                                   WebKitScriptMessageReply *reply, gpointer d) {
+  (void)m; (void)d;
+  if (jsc_value_to_boolean(shown) != !!article_on) {
+    article_reply(reply, FALSE);
+    return TRUE;
+  }
+  if (article_waiting->len >= ARTICLE_WAITING_MAX) {  // mostly frames long gone
+    webkit_script_message_reply_return_error_message(article_waiting->pdata[0], "dropped");
+    g_ptr_array_remove_index(article_waiting, 0);
+  }
+  g_ptr_array_add(article_waiting, webkit_script_message_reply_ref(reply));
+  return TRUE;
+}
+
+static void open_article_channel(WebKitUserContentManager *content) {
+  article_values = jsc_context_new();
+  article_waiting = g_ptr_array_new_with_free_func((GDestroyNotify)webkit_script_message_reply_unref);
+  g_signal_connect(content, "script-message-with-reply-received::kosurfArticle",
+                   G_CALLBACK(on_article_message), NULL);
+  webkit_user_content_manager_register_script_message_handler_with_reply(
+      content, "kosurfArticle", "kosurf-article");
 }
 
 static void apply_article(int on) {
   if (!article_script || !article_applies(webkit_web_view_get_uri(view))) return;
   install_article_script();  // for pages and frames that load from now on
-  webkit_web_view_evaluate_javascript(view,
-      on ? "typeof window.kosurfArticleSet == 'function' ? (window.kosurfArticleSet(true), 'on') : 'no script'"
-         : "typeof window.kosurfArticleSet == 'function' ? (window.kosurfArticleSet(false), 'off') : 'no script'",
-      -1, "kosurf-article", NULL, NULL, article_applied, NULL);
+  article_tell_frames(FALSE);
+  printf("article: %s\n", on ? "on" : "off");
 }
 
 static void add_param(GString *s, const char *key, const char *value) {
@@ -1418,8 +1504,7 @@ static void on_load(WebKitWebView *v, WebKitLoadEvent ev, gpointer d) {
   // Once everything has loaded, set it again over what arrived late.
   if (ev == WEBKIT_LOAD_FINISHED && article_on && article_script &&
       article_applies(webkit_web_view_get_uri(view)))
-    webkit_web_view_evaluate_javascript(view, "window.kosurfArticleSet && window.kosurfArticleSet(true)",
-                                        -1, "kosurf-article", NULL, NULL, NULL, NULL);
+    article_tell_frames(TRUE);
   ui_update();
 }
 
@@ -1709,6 +1794,31 @@ static void dump_panel(const char *name) {
   printf("ui-test: %s\n", name);
 }
 
+// Article mode's channel must exist in KOSurf's world only, never the page's.
+static void ui_test_channel(GObject *o, GAsyncResult *r, gpointer world) {
+  JSCValue *v = webkit_web_view_evaluate_javascript_finish(WEBKIT_WEB_VIEW(o), r, NULL);
+  g_autofree char *s = v ? jsc_value_to_string(v) : NULL;
+  if (v) g_object_unref(v);
+  printf("ui-test: article channel in %s world: %s\n", (const char *)world, s ? s : "?");
+}
+
+// Whether the page took Article mode (article.js marks the root element).
+static void ui_test_article_marked(GObject *o, GAsyncResult *r, gpointer d) {
+  (void)d;
+  JSCValue *v = webkit_web_view_evaluate_javascript_finish(WEBKIT_WEB_VIEW(o), r, NULL);
+  g_autofree char *s = v ? jsc_value_to_string(v) : NULL;
+  if (v) g_object_unref(v);
+  printf("ui-test: page in Article mode: %s\n", s ? s : "?");
+}
+
+static gboolean ui_test_article_mark(gpointer d) {
+  (void)d;
+  webkit_web_view_evaluate_javascript(view,
+      "String(document.documentElement.hasAttribute('data-kosurf-article'))",
+      -1, NULL, NULL, NULL, ui_test_article_marked, NULL);
+  return G_SOURCE_REMOVE;
+}
+
 // --ui-test [address]: the toolbar, its menu and the orientation picker,
 // each saved as the panel shows it, then Article mode on and off.
 static gboolean ui_test_step(gpointer d) {
@@ -1720,8 +1830,19 @@ static gboolean ui_test_step(gpointer d) {
     case 0: dump_panel("ui-bar"); ui_command("menu", "open"); break;
     case 1: dump_panel("ui-menu"); ui_command("menu", "orientation"); break;
     case 2: dump_panel("ui-picker"); ui_command("menu", "close"); break;
-    case 3: dump_panel("ui-closed"); ui_command("article", "on"); break;
-    case 4: dump_panel("ui-article"); ui_command("article", "off"); break;
+    case 3:
+      dump_panel("ui-closed");
+      ui_command("article", "on");
+      g_timeout_add(3000, ui_test_article_mark, NULL);
+      break;
+    case 4:
+      dump_panel("ui-article");
+      ui_command("article", "off");
+      for (int w = 0; w < 2; w++)
+        webkit_web_view_evaluate_javascript(view,
+            "typeof (window.webkit && webkit.messageHandlers && webkit.messageHandlers.kosurfArticle)",
+            -1, w ? "kosurf-article" : NULL, NULL, NULL, ui_test_channel, w ? "kosurf" : "page");
+      break;
     case 5: ui_command("fullscreen", ""); break;
     case 6: dump_panel("ui-fullscreen"); set_fullscreen(0); break;
     case 7: kill(getpid(), SIGUSR1); break;  // as the launcher does
@@ -1877,6 +1998,7 @@ int main(int argc, char **argv) {
   g_signal_connect(view, "notify::uri", G_CALLBACK(on_uri), NULL);
   g_signal_connect(view, "notify::title", G_CALLBACK(on_title), NULL);
   page_content = content;
+  open_article_channel(content);
   install_article_script();
 
   // The toolbar: KOSurf's own page, at scale 1, sharing the page's network
@@ -1917,6 +2039,7 @@ int main(int argc, char **argv) {
     g_timeout_add(7000, ui_test_step, NULL);
     webkit_web_view_load_uri(view, address && argc > 2 ? argv[2] : start_page);
   } else if (selftest) {
+    resume_failures = check_resume_addresses();
     g_signal_connect(view, "load-changed", G_CALLBACK(st_loaded), NULL);
     webkit_web_view_load_uri(view, "file://" ENGINE_DIR "/self-test.html");
   } else {
@@ -1938,5 +2061,6 @@ int main(int argc, char **argv) {
   if (!selftest) write_handoff();
   goodbye();
   printf("%lld closed (%s) after %d frames\n", now_ms(), quit_reason, frames);
-  return selftest && (page_stopped || (!bench && !uitest && !st_passed)) ? 7 : 0;
+  return selftest && (page_stopped || resume_failures ||
+                      (!bench && !uitest && !st_passed)) ? 7 : 0;
 }
