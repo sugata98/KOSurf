@@ -130,3 +130,19 @@ computer. Delete data/profile.img to sign out of everything.
 The plugin refreshes the article index before launch, since the browser
 cannot write it. Positions, orientation, the Article mode preference and the
 handoff note return to storage on a clean exit.
+
+## Working over Wi-Fi (developers)
+
+KOReader's own SSH server (Tools → More tools → SSH server) gives a shell on
+the Kobo over Wi-Fi, so a change can be installed and checked without USB.
+
+1. Put your public key in `.adds/koreader/settings/SSH/authorized_keys`.
+2. In KOReader, turn the SSH server on; it shows the Kobo's address and port
+   2222. Keep "Login without password" off.
+3. Create an empty file `.adds/kosurf/devtools`. KOSurf then starts
+   Chromium's remote debugging on the Kobo itself (127.0.0.1:9222 only).
+4. `ssh -p 2222 -L 9222:127.0.0.1:9222 root@<address>`, then drive KOSurf
+   with `node tools/kobo-devtools.mjs` (pages, eval, open, shot, tap, watch).
+
+The SSH server runs as root: turn it off and delete the `devtools` file when
+you are done.
