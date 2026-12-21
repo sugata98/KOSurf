@@ -7,7 +7,7 @@
 //
 //   kosurf-wpe-power ENGINE_ROOT POWER_DEVICE [KOREADER_DIR]
 //
-// The power button sends the browser SIGUSR1 (it shows its sleep screen),
+// The power button sends the browser SIGWINCH (it shows its sleep screen),
 // then turns off the front light and Wi-Fi and suspends to memory the way
 // Nickel and KOReader do on Kobo: flag the kernel's subsystems in
 // /sys/power/state-extended, wait 2 s, sync, write "mem" to
@@ -191,7 +191,7 @@ static void light_on(void) {
 
 // One stay asleep, from the button press to the button press that wakes it.
 static void sleep_until_woken(pid_t pid) {
-  kill(pid, SIGUSR1);
+  kill(pid, SIGWINCH);
   say("going to sleep");
   // Let the sleep screen reach the panel first. A second press wakes it.
   if (pressed_within(1500)) {

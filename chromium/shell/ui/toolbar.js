@@ -36,6 +36,11 @@ function render() {
     orientation: p.get('orientation') || 'auto',
     article: p.get('article') || 'na',
   };
+  const saved = p.get('saved');
+  const bookmark = document.getElementById('bookmark');
+  document.getElementById('bookmark-row').hidden = !saved || saved === 'na';
+  bookmark.querySelector('span').textContent = saved === 'yes' ? 'Remove bookmark' : 'Add bookmark';
+  bookmark.querySelector('svg').style.fill = saved === 'yes' ? 'currentColor' : 'none';
   const shown = state.title || where(state.url) || 'KOSurf';
   let primary = shown;
   let path = '';

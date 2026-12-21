@@ -7,7 +7,8 @@
 #   package-kobo-wpe.sh WPE_OUT libkosurf-eink.so STAGE
 #
 # WPE_OUT is a folder made by make-wpe-root.sh. Run on Debian with
-# gcc-arm-linux-gnueabihf, e2fsprogs and gzip. STAGE gets the files to copy
+# gcc-arm-linux-gnueabihf, e2fsprogs, gzip and Rust (see docs/NATIVE-HOME.md).
+# STAGE gets the files to copy
 # to the root of the Kobo's storage:
 #   .adds/kosurf-webkit/   kosurf.sh, kosurf-wpe-guard, kosurf-wpe-power, engine.img,
 #                          profile-empty.img.gz, licences
@@ -25,6 +26,11 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
 # The browser, linked against the image's own libraries.
+if [[ -n ${KOSURF_BROWSER_LIB:-} ]]; then
+  cp "$KOSURF_BROWSER_LIB" "$tmp/libbrowser.a"
+else
+  "$src/tools/build-wpe-browser.sh" "$tmp/libbrowser.a"
+fi
 sys="$wpe/sysroot"
 inc="$sys/usr/include"
 lib="$wpe/root/usr/lib/arm-linux-gnueabihf"
@@ -33,10 +39,10 @@ arm-linux-gnueabihf-gcc -O2 -Wall -Wextra -Wno-unused-parameter \
   -I"$inc/wpe-webkit-2.0" -I"$inc/wpe-webkit-2.0/wpe-platform" -I"$inc/wpe-1.0" \
   -I"$inc/wpe-fdo-1.0" -I"$inc/libsoup-3.0" -I"$inc/glib-2.0" -I"$inc/freetype2" \
   -I"$sys/usr/lib/arm-linux-gnueabihf/glib-2.0/include" -isystem "$inc" \
-  "$src/wpe/kosurf-wpe.c" -o "$tmp/kosurf-wpe" -L"$lib" \
+  "$src/wpe/kosurf-wpe.c" "$tmp/libbrowser.a" -o "$tmp/kosurf-wpe" -L"$lib" \
   -l:libWPEWebKit-2.0.so.1 -l:libWPEBackend-fdo-1.0.so.1 -l:libwpe-1.0.so.1 \
   -l:libwayland-server.so.0 -l:libgobject-2.0.so.0 -l:libglib-2.0.so.0 \
-  -l:libgio-2.0.so.0 -l:libfreetype.so.6 -ldl \
+  -l:libgio-2.0.so.0 -l:libfreetype.so.6 -ldl -lpthread -lm \
   -Wl,-rpath-link="$lib" -Wl,--allow-shlib-undefined -s
 # The guard and the sleep helper are static: they run outside the image.
 for t in guard power; do

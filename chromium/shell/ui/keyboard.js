@@ -61,9 +61,31 @@ window.kosurfKeyboard = function(container, rows, onKey) {
   // A key must never take focus: the field being typed into keeps it.
   container.addEventListener('pointerdown', (event) => event.preventDefault());
   container.addEventListener('mousedown', (event) => event.preventDefault());
+  // WPE can suppress the synthetic click when pointerdown is cancelled.
+  // Handle taps directly and suppress the follow-up compatibility click.
+  let held = null;
+  let touched = -Infinity;
+  container.addEventListener('touchstart', (event) => {
+    event.preventDefault();
+    held = event.touches.length === 1 ? event.target.closest('button') : null;
+  }, {passive: false});
+  container.addEventListener('touchcancel', () => { held = null; });
+  container.addEventListener('touchend', (event) => {
+    event.preventDefault();
+    const button = held;
+    held = null;
+    touched = performance.now();
+    const p = event.changedTouches[0];
+    if (button && p && button.contains(document.elementFromPoint(p.clientX, p.clientY))) {
+      press(button);
+    }
+  }, {passive: false});
   container.addEventListener('click', (event) => {
-    const button = event.target.closest('button');
-    if (!button) return;
+    if (event.detail && performance.now() - touched < 650) return;
+    press(event.target.closest('button'));
+  });
+  function press(button) {
+    if (!button || button.disabled) return;
     const key = button.dataset.key;
     if (key === 'symbols') return setSymbols(!symbols);
     if (key === 'shift') {
@@ -78,7 +100,7 @@ window.kosurfKeyboard = function(container, rows, onKey) {
     }
     onKey('char', shift && key.length === 1 ? key.toUpperCase() : key);
     if (shift) setShift(false);  // Shift lasts one letter, as on a phone.
-  });
+  }
 
   return {reset: () => { if (symbols) setSymbols(false); else if (shift) setShift(false); }};
 };

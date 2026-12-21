@@ -48,6 +48,23 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "cache.h"
+
+typedef struct Browser Browser;
+extern Browser *ks_open(const char *);
+extern void ks_close(Browser *);
+extern int ks_place(Browser *, int, const char *, const char *);
+extern void ks_draw(Browser *, uint32_t *, int, int,
+                    void (*)(int,int,int,int,int,int,const char *));
+extern int ks_event(Browser *, int, int, int);
+extern const char *ks_destination(Browser *);
+extern void ks_reset(Browser *);
+static Browser *browser;
+static int native_home, committed;
+static guint visit_timer;
+static void draw_home(void);
+static void home_event(int x, int y, int turn);
+
 #define PW 1264  // panel, portrait
 #define PH 1680
 #define SCALE 2
@@ -189,8 +206,8 @@ static void text(FT_Face f, int px, int x, int cy, const char *s, int fg,
   FT_Set_Pixel_Sizes(f, 0, px);
   int base = cy + (int)((f->size->metrics.ascender +
                          f->size->metrics.descender) / 2 / 64);
-  for (; *s; s++) {
-    if (FT_Load_Char(f, (unsigned char)*s, FT_LOAD_RENDER)) continue;
+  for (; *s; s = g_utf8_next_char(s)) {
+    if (FT_Load_Char(f, g_utf8_get_char(s), FT_LOAD_RENDER)) continue;
     FT_GlyphSlot g = f->glyph;
     if (x + (g->advance.x >> 6) > maxx) break;
     for (unsigned r = 0; r < g->bitmap.rows; r++)
@@ -474,7 +491,7 @@ static void press_key(int i) {
 
 // ---------------------------------------------------------------- frames
 
-enum { T_NONE, T_UI, T_KEY, T_VIEW };
+enum { T_NONE, T_UI, T_KEY, T_VIEW, T_HOME };
 static int target = T_NONE, target_idx = -1;
 
 // E Ink cannot show more than a few frames a second, so WebKit is asked for
@@ -604,7 +621,7 @@ static int take_frame(struct wpe_fdo_shm_exported_buffer *buffer, uint32_t *dst_
 static void on_shm(void *data, struct wpe_fdo_shm_exported_buffer *buffer) {
   (void)data;
   int lo, hi;
-  if (take_frame(buffer, pagebuf, view_h, &lo, &hi))
+  if (!native_home && take_frame(buffer, pagebuf, view_h, &lo, &hi))
     compose(page_top + lo, page_top + hi + 1);
   wpe_view_backend_exportable_fdo_dispatch_release_shm_exported_buffer(exportable, buffer);
   if (!frames++) printf("%lld first frame\n", now_ms());
@@ -712,6 +729,7 @@ static void touch_down(int x, int y) {
     target_idx = key_hit(x, y);
     if (target_idx >= 0) draw_key(target_idx, 1);
   } else {
+    if (native_home) { target = T_HOME; return; }
     target = T_VIEW;
     send_touch(wpe_input_touch_event_type_down, x, y - page_top);
   }
@@ -739,7 +757,13 @@ static void set_fullscreen(int on);
 static void touch_up(int x, int y) {
   input_feedback();
   if (ek.interaction) ek.interaction(0, now_ms());
-  if (target == T_VIEW) {
+  if (target == T_HOME && native_home) {
+    if (abs(y - tap_y) > 90) home_event(0, 0, y < tap_y ? 1 : -1);
+    else if (!dragged && abs(x - tap_x) <= 24 && abs(y - tap_y) <= 24) {
+      if (fullscreen && tap_y < LH * 15 / 100) set_fullscreen(0);
+      else home_event(tap_x, tap_y - page_top, 0);
+    }
+  } else if (target == T_VIEW) {
     send_touch(wpe_input_touch_event_type_up, x, clamp_view_y(y));
     int tap = !dragged && abs(x - tap_x) <= 24 && abs(y - tap_y) <= 24;
     // In full screen, a tap along the top brings the toolbar back.
@@ -820,6 +844,9 @@ static gboolean on_keys(gint fd, GIOCondition c, gpointer d) {
     input_feedback();
     if (menu_open) {
       continue;
+    } else if (native_home) {
+      if (code == KEY_PAGEDOWN || code == 194 || code == KEY_F24) home_event(0, 0, 1);
+      else if (code == KEY_PAGEUP || code == 193 || code == KEY_F23) home_event(0, 0, -1);
     } else if (code == KEY_PAGEDOWN || code == 194 || code == KEY_F24) send_key(0xff56);
     else if (code == KEY_PAGEUP || code == 193 || code == KEY_F23) send_key(0xff55);
   }
@@ -1251,8 +1278,10 @@ static void ui_update(void) {
   const char *uri = webkit_web_view_get_uri(view);
   WebKitBackForwardList *history = webkit_web_view_get_back_forward_list(view);
   GString *s = g_string_new(NULL);
-  add_param(s, "title", page_stopped ? "Page stopped. Tap Reload." : webkit_web_view_get_title(view));
-  add_param(s, "url", uri);
+  if (browser) add_param(s, "saved", !ks_place(browser, 3, uri, NULL) ? "na" :
+                         ks_place(browser, 0, uri, NULL) ? "yes" : "no");
+  add_param(s, "title", native_home ? "KOSurf" : page_stopped ? "Page stopped. Tap Reload." : webkit_web_view_get_title(view));
+  add_param(s, "url", native_home ? "" : uri);
   add_param(s, "back", webkit_back_forward_list_get_back_item(history) || artifact_requested ? "1" : "0");
   add_param(s, "forward", webkit_back_forward_list_get_forward_item(history) ? "1" : "0");
   if (picker_open) add_param(s, "picker", "1");
@@ -1278,6 +1307,7 @@ static void relayout(void) {
   ui_h = menu_open ? LH : fullscreen ? 0 : BAR;
   wpe_view_backend_dispatch_set_size(vb, LW / SCALE, view_h / SCALE);
   if (ui_vb && ui_h) wpe_view_backend_dispatch_set_size(ui_vb, LW, ui_h);
+  if (native_home) draw_home();
 }
 
 static gboolean measure_picker(gpointer d);
@@ -1352,6 +1382,7 @@ static void set_rotation(int r) {
   fill(0, 0, LW, LH, 255);
   present(0, 0, LW, LH);
   if (ek.clean) ek.clean(1);
+  if (native_home) compose(0, LH);
   printf("rotation %d\n", rotation);
 }
 
@@ -1395,7 +1426,71 @@ static const char *orientation_named(const char *name) {
   return NULL;
 }
 
+// The local start document is only a navigation entry. No web content
+// receives the profile, the hit map, or a bridge into the bookmark store.
+static void home_label(int x, int y, int width, int size, int heavy, int gray, const char *label) {
+  text(heavy ? bold : face, size, x, y, label, gray, 255, x + width);
+}
+
+static void draw_home(void) {
+  uint32_t *saved_canvas = canvas;
+  canvas = pagebuf;
+  ks_draw(browser, pagebuf, LW, view_h, home_label);
+  canvas = saved_canvas;
+}
+
+static void show_home(void) {
+  if (!browser) return;
+  cancel_focus();
+  if (kb_visible) show_keyboard(0);
+  native_home = 1;
+  ks_reset(browser);
+  draw_home();
+  compose(0, LH);
+}
+
+static void home_event(int x, int y, int turn) {
+  switch (ks_event(browser, x, y, turn)) {
+    case 1: {
+      const char *dest = ks_destination(browser);
+      if (dest && !switch_browser(dest)) webkit_web_view_load_uri(view, dest);
+      return;
+    }
+    case 2:
+      if (fullscreen) set_fullscreen(0);
+      webkit_web_view_evaluate_javascript(ui_view, "document.getElementById('page').click()",
+                                          -1, NULL, NULL, NULL, NULL, NULL);
+      return;
+    default:
+      draw_home();
+      compose(page_top, LH);
+  }
+}
+
+static gboolean remember_visit(gpointer unused) {
+  (void)unused;
+  visit_timer = 0;
+  if (!native_home && committed && !loading && !switching && !page_stopped)
+    ks_place(browser, 1, webkit_web_view_get_uri(view), webkit_web_view_get_title(view));
+  return G_SOURCE_REMOVE;
+}
+
+static void schedule_visit(void) {
+  if (visit_timer) g_source_remove(visit_timer);
+  visit_timer = 0;
+  if (browser && !native_home && committed && !loading && !switching)
+    visit_timer = g_timeout_add(600, remember_visit, NULL);
+}
+
 static void ui_command(const char *command, const char *argument) {
+  if (browser && !strcmp(command, "bookmark")) {
+    int ok = ks_place(browser, 2, webkit_web_view_get_uri(view), webkit_web_view_get_title(view));
+    if (!ok) webkit_web_view_evaluate_javascript(ui_view,
+        "document.querySelector('#bookmark span').textContent='Could not save changes'",
+        -1, NULL, NULL, NULL, NULL, NULL);
+    ui_update();
+    return;
+  }
   if (!strcmp(command, "menu")) {
     set_menu(strcmp(argument, "close") != 0, !strcmp(argument, "orientation"));
     return;
@@ -1414,7 +1509,8 @@ static void ui_command(const char *command, const char *argument) {
   } else if (!strcmp(command, "go")) {
     if (*argument) go_to(argument);
   } else if (!strcmp(command, "library")) {
-    if (!switch_browser(start_page)) webkit_web_view_load_uri(view, start_page);
+    if (native_home) show_home();
+    else if (!switch_browser(start_page)) webkit_web_view_load_uri(view, start_page);
   } else if (!strcmp(command, "fullscreen")) {
     set_fullscreen(1);
   } else if (!strcmp(command, "orientation")) {
@@ -1488,7 +1584,11 @@ static void on_load(WebKitWebView *v, WebKitLoadEvent ev, gpointer d) {
   const char *uri = webkit_web_view_get_uri(v);
   if (switching) return;
   if (switch_browser(uri)) return;
+  if (ev == WEBKIT_LOAD_STARTED) committed = 0;
   if (ev == WEBKIT_LOAD_COMMITTED) {
+    committed = 1;
+    if (!g_strcmp0(uri, start_page)) { if (!native_home) show_home(); }
+    else native_home = 0;
     if (artifact_mode && !is_artifact_url(uri)) {
       webkit_web_view_stop_loading(v);
       return;
@@ -1500,6 +1600,7 @@ static void on_load(WebKitWebView *v, WebKitLoadEvent ev, gpointer d) {
   }
   if (ev == WEBKIT_LOAD_STARTED) { cancel_focus(); page_stopped = 0; }
   loading = ev != WEBKIT_LOAD_FINISHED;
+  schedule_visit();
   if (ev == WEBKIT_LOAD_STARTED || ev == WEBKIT_LOAD_FINISHED) {
     printf("%lld load %s\n", now_ms(), loading ? "started" : "finished");
   }
@@ -1513,6 +1614,7 @@ static void on_load(WebKitWebView *v, WebKitLoadEvent ev, gpointer d) {
 static gboolean on_load_failed(WebKitWebView *v, WebKitLoadEvent event,
                                const char *uri, GError *error, gpointer data) {
   (void)v; (void)event; (void)error; (void)data;
+  committed = 0;
   return switch_browser(uri);
 }
 
@@ -1543,6 +1645,7 @@ static void on_uri(GObject *o, GParamSpec *p, gpointer d) {
   (void)p; (void)d;
   const char *uri = webkit_web_view_get_uri(WEBKIT_WEB_VIEW(o));
   if (switch_browser(uri)) return;
+  schedule_visit();
   if (!artifact_requested) remember_library(uri);
   if (retry_uri && g_strcmp0(retry_uri, uri)) g_clear_pointer(&retry_uri, g_free);
   ui_update();
@@ -1550,6 +1653,7 @@ static void on_uri(GObject *o, GParamSpec *p, gpointer d) {
 
 static void on_title(GObject *o, GParamSpec *p, gpointer d) {
   (void)o; (void)p; (void)d;
+  schedule_visit();
   ui_update();
 }
 
@@ -1559,7 +1663,7 @@ static gboolean on_signal(gpointer d) {
   return G_SOURCE_REMOVE;
 }
 
-// The launcher (kosurf-wpe-power, as root) puts the Kobo to sleep: SIGUSR1
+// The launcher (kosurf-wpe-power, as root) puts the Kobo to sleep: SIGWINCH
 // before it suspends, SIGUSR2 once the power button has woken it. Asleep,
 // the screen shows only this, so no page is left on display, and touches,
 // buttons and the tilt sensor are ignored. The page keeps its place and is
@@ -1897,7 +2001,7 @@ static gboolean ui_test_step(gpointer d) {
       break;
     case 5: ui_command("fullscreen", ""); break;
     case 6: dump_panel("ui-fullscreen"); set_fullscreen(0); break;
-    case 7: kill(getpid(), SIGUSR1); break;  // as the launcher does
+    case 7: kill(getpid(), SIGWINCH); break;  // as the launcher does
     case 8: dump_panel("ui-asleep"); kill(getpid(), SIGUSR2); break;
     case 9: dump_panel("ui-awake"); break;
     default:
@@ -2036,6 +2140,10 @@ int main(int argc, char **argv) {
     }
   }
   WebKitWebContext *context = open_context();
+  if (!selftest && !bench && !uitest) {
+    browser = ks_open(home);
+    browser_cache_start(context, session, home);
+  }
   view = WEBKIT_WEB_VIEW(g_object_new(WEBKIT_TYPE_WEB_VIEW,
       "backend", webkit_web_view_backend_new(vb, NULL, NULL), "settings", s,
       "network-session", session, "web-context", context,
@@ -2080,7 +2188,8 @@ int main(int argc, char **argv) {
   loop = g_main_loop_new(NULL, FALSE);
   g_unix_signal_add(SIGTERM, on_signal, NULL);
   g_unix_signal_add(SIGINT, on_signal, NULL);
-  g_unix_signal_add(SIGUSR1, on_sleep, NULL);
+  // JavaScriptCore reserves SIGUSR1 for thread suspension.
+  g_unix_signal_add(SIGWINCH, on_sleep, NULL);
   g_unix_signal_add(SIGUSR2, on_wake, NULL);
   g_timeout_add(100, tick, NULL);
 
@@ -2097,6 +2206,7 @@ int main(int argc, char **argv) {
   } else {
     open_input();
     if (touch_fd < 0) { fprintf(stderr, "no touch screen\n"); return 6; }
+    if (!address || !*address || !strcmp(address, start_page)) show_home();
     first_address = address;
     first_direct = artifact_requested || resumed;
     if (artifact_mode) start_browsing();
@@ -2106,6 +2216,9 @@ int main(int argc, char **argv) {
   if (artifact_mode)
     webkit_cookie_manager_set_accept_policy(webkit_network_session_get_cookie_manager(session),
                                             WEBKIT_COOKIE_POLICY_ACCEPT_NO_THIRD_PARTY);
+  if (visit_timer) { g_source_remove(visit_timer); remember_visit(NULL); }
+  ks_close(browser);
+  browser = NULL;
   if (switching) {
     if (ek.close) ek.close();
     return SWITCH_STATUS;
