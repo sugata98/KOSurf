@@ -44,6 +44,15 @@ for t in guard power; do
     "$src/wpe/kosurf-wpe-$t.c" -o "$app/kosurf-wpe-$t"
 done
 
+# Optional static supervisor. The Debian packager can use a host cross-build.
+if [[ -n ${KOSURF_SUPERVISOR_BIN:-} ]]; then
+  install -m 755 "$KOSURF_SUPERVISOR_BIN" "$app/kosurf-supervisor"
+elif command -v rustc >/dev/null && compgen -G "$(rustc --print target-libdir --target armv7-unknown-linux-musleabihf)/libstd-*.rlib" >/dev/null; then
+  "$src/tools/build-wpe-supervisor.sh" "$app/kosurf-supervisor"
+else
+  echo "ARM Rust target unavailable, packaging the shell launcher only" >&2
+fi
+
 # The engine image: the Debian tree plus KOSurf's own files in /opt/kosurf.
 root="$tmp/root"
 cp -a "$wpe/root" "$root"
