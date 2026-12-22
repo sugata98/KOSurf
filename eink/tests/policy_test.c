@@ -259,7 +259,21 @@ static void next_tick_schedules_periodic_flash_only_after_quiet(void) {
   CHECK(ke_policy_next_ms(&p, 13400) == -1);
 }
 
+static void thin_updates_are_safe_for_fbink(void) {
+  ke_policy p = fresh(0);
+  ke_policy_interaction(&p, 1, 10000);
+  ke_policy_damage(&p, (ke_rect){48, 1599, 1168, 1}, 10001);
+  CHECK(count == 1 && log_[0].kind == KE_FAST);
+  CHECK(log_[0].rect.y == 1599 && log_[0].rect.h == 2);
+  p = fresh(0);
+  ke_policy_damage(&p, (ke_rect){W-1, H-1, 8, 8}, 10000);
+  CHECK(count == 1);
+  CHECK(log_[0].rect.x == W-2 && log_[0].rect.w == 2);
+  CHECK(log_[0].rect.y == H-2 && log_[0].rect.h == 2);
+}
+
 int main(void) {
+  thin_updates_are_safe_for_fbink();
   next_tick_follows_damage_and_interaction();
   next_tick_respects_flash_settle_and_cooldown();
   next_tick_schedules_periodic_flash_only_after_quiet();

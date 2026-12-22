@@ -76,6 +76,16 @@ static void emit(ke_policy* p, ke_rect rect, ke_kind kind, long long now) {
   rect = ke_rect_clip(rect, p->panel_w, p->panel_h);
   if (ke_rect_empty(rect))
     return;
+  /* FBInk refuses single rows and columns. Include one adjacent pixel,
+   * expanding inward at the bottom and right edges. */
+  if (rect.w == 1 && p->panel_w > 1) {
+    if (rect.x == p->panel_w - 1) rect.x--;
+    rect.w = 2;
+  }
+  if (rect.h == 1 && p->panel_h > 1) {
+    if (rect.y == p->panel_h - 1) rect.y--;
+    rect.h = 2;
+  }
   /* Count high-fidelity refreshes towards the next flash, and turn one into
    * a flash once enough have built up. */
   if (kind == KE_QUALITY || kind == KE_CLEAN) {
