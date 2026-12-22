@@ -2,6 +2,12 @@
 
 A browser for reading interactive articles on Kobo. Open a website, pin a bookmark to Home or turn the reader sideways for a wider diagram. KOSurf runs on the device and launches from KOReader.
 
+## [⬇ Download KOSurf WebKit for Kobo Libra Colour · 149 MiB ZIP](https://github.com/sugata98/KOSurf/releases/download/webkit-v0.1.0-beta.1/KOSurf-WebKit-0.1.0-beta.1-Libra-Colour.zip)
+
+**v0.1.0 Beta 1** · [Installation steps](#install-kosurf-webkit) · [Release notes and known issues](https://github.com/sugata98/KOSurf/releases/tag/webkit-v0.1.0-beta.1) · [SHA-256 checksum](https://github.com/sugata98/KOSurf/releases/download/webkit-v0.1.0-beta.1/SHA256SUMS.txt)
+
+The ZIP includes the KOReader plugin, WebKit engine and runtime libraries. This beta targets the **Kobo Libra Colour**. Other models are untested.
+
 | Home | Bookmarks | Article Mode |
 |:---:|:---:|:---:|
 | [![Home with pinned sites and recent pages](docs/screenshots/home.png)](docs/screenshots/home.png) | [![Pin and unpin saved pages](docs/screenshots/bookmarks.png)](docs/screenshots/bookmarks.png) | [![Article Mode with a database diagram](docs/screenshots/reading.png)](docs/screenshots/reading.png) |
@@ -19,17 +25,31 @@ A browser for reading interactive articles on Kobo. Open a website, pin a bookma
 
 Captured from the framebuffer of a Kobo Libra Colour with a separate demo profile, sample bookmarks and a local article. The physical panel has different colour and refresh characteristics.
 
+## Install KOSurf WebKit
+
+1. **Check your Kobo.** Install KOReader first. Confirm that `.adds/koreader` exists and that you have at least **1 GiB free** on the reader.
+2. **Connect over USB.** Close KOSurf, exit KOReader, plug in the Kobo and tap **Connect**. If upgrading, back up `.adds/kosurf-webkit` and `.adds/koreader/plugins/kosurf.koplugin` to your computer.
+3. **Extract the [installable ZIP](https://github.com/sugata98/KOSurf/releases/download/webkit-v0.1.0-beta.1/KOSurf-WebKit-0.1.0-beta.1-Libra-Colour.zip) to the top level of the Kobo drive.** Merge the hidden `.adds` folder with the existing one. Overwrite only matching files. **Keep `.adds/kosurf-webkit/data` intact** to preserve logins, bookmarks and history. In Finder, press **Command + Shift + .** to show hidden files.
+4. **Check the folder layout.** These files should be directly under the Kobo drive, without an extra folder named after the ZIP.
+   - `.adds/koreader/plugins/kosurf.koplugin/main.lua`
+   - `.adds/kosurf-webkit/engine.img`
+   - `.adds/kosurf-webkit/kosurf.sh`
+5. **Safely eject and unplug the Kobo.** Start KOReader and choose **Tools → KOSurf → Library**. The first launch creates a 256 MiB profile. Open **Bookmarks → Offline demos** to test without Wi-Fi.
+
+**Already using KOSurf Chromium?** Library still opens Chromium’s saved pages when both engines are installed. In **Tools → KOSurf**, enable **Use the WebKit engine**, then choose **Open an address**. Each engine keeps its own profile.
+
+**Experimental on stock Kobo firmware.** WebKit’s usual per-process sandbox is unavailable. Use trusted content and avoid sensitive sign-ins.
+
 ## WebKit edition
 
 This branch uses WPE WebKit for web content. Rust draws the toolbar, menus, keyboards and home page. It also handles input decoding, framebuffer updates, saved pages, cache policy, power events and WebKit restarts. C connects those components to WebKit, FreeType and FBInk. Article Mode uses JavaScript in an isolated world.
 
-1. In KOReader, choose **Tools → KOSurf → Library** with the WebKit engine selected.
-2. Open a site and choose **⋯ → Add bookmark**.
-3. Tap the books icon, open **Bookmarks** and tap **Pin**. Return to **Home** to open it in one tap.
+### Pin a site to Home
+
+1. Open a site and choose **⋯ → Add bookmark**.
+2. Tap the books icon, open **Bookmarks** and tap **Pin**. Return to **Home** to open it in one tap.
 
 See [native controls and build instructions](docs/NATIVE-HOME.md) and [WebKit artifact compatibility](docs/WEBKIT-ARTIFACTS.md). The source package includes a binary-counting demo. Local builds can use their own preview articles.
-
-**Experimental on stock Kobo firmware.** WebKit’s usual per-process sandbox is unavailable. Use trusted content and back up the profile before upgrading.
 
 ### WebKit benchmarks on Kobo Libra Colour
 
