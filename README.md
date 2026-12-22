@@ -31,6 +31,37 @@ See [native controls and build instructions](docs/NATIVE-HOME.md) and [WebKit ar
 
 **Experimental on stock Kobo firmware.** WebKit’s usual per-process sandbox is unavailable. Use trusted content and back up the profile before upgrading.
 
+### WebKit benchmarks on Kobo Libra Colour
+
+The toolbar appeared **19% sooner** and the offline demo list opened **14% sooner** in median on-device timings. KOSurf draws Home first, then starts WebKit during idle time. It warms a local page without fetching your pinned sites.
+
+| On-device measurement | Before | After |
+|---|---:|---:|
+| Library tap to first toolbar pixels | 1,291 ms | 1,046 ms |
+| Offline demos tap to page change | 407 ms | 349 ms |
+| Home memory after warmup, across browser processes (PSS) | 209 MiB | 209 MiB |
+| Voluntary context switches on the main thread in 5 idle seconds | 51 | 0 |
+
+These medians compare `b702594` with `ad6e6a9` using a separate test profile. We sampled the framebuffer every 20 ms across five original launches, three optimized launches and three offline page opens per build. The page tests allowed WebKit to warm up. Opening a link immediately can still incur startup time. The timings exclude physical E Ink settling and network latency. The idle count measures scheduling activity and cannot predict battery life.
+
+<details>
+<summary>Keyboard, drawing and history benchmarks</summary>
+
+| Workload on the Kobo | Before | After |
+|---|---:|---:|
+| 10,000 key lookups | 211.91 ms | 3.56 ms |
+| 50 address edits, drawing only | 267.01 ms | 26.06 ms |
+| 30 rapid history visits, time on the calling thread | 104.62 ms | 1.23 ms |
+| Same visits including the final save | 104.64 ms | 5.71 ms |
+
+Each row shows the median of three paired runs. These are batch timings. Drawing excludes font rasterization and physical panel refresh. The history test reopened the saved file and verified all 30 entries.
+
+KOSurf caches keyboard layouts, redraws only the address field during ordinary typing and batches history writes in the background. Bookmarks, pins and deletions still save synchronously. The display scheduler wakes for pending frames and ghosting cleanup.
+
+The comparison preceded a [fix for single-pixel refreshes](https://github.com/sugata98/KOSurf/commit/7b758f0). A separate launch check with an existing signed-in profile took 1,371 ms after that fix. It recorded no refresh errors.
+
+</details>
+
 ## Chromium edition
 
 The repository also includes the original Chromium implementation. The following notes and build commands describe that edition.
