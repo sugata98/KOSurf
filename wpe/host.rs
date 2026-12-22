@@ -376,6 +376,25 @@ extern "C" {
         callback: GAsyncReadyCallback,
         user_data: gpointer,
     );
+    fn webkit_user_content_filter_store_load(
+        store: *mut WebKitUserContentFilterStore,
+        identifier: *const gchar,
+        cancellable: *mut GCancellable,
+        callback: GAsyncReadyCallback,
+        user_data: gpointer,
+    );
+    fn webkit_user_content_filter_store_load_finish(
+        store: *mut WebKitUserContentFilterStore,
+        result: *mut GAsyncResult,
+        error: *mut *mut GError,
+    ) -> *mut WebKitUserContentFilter;
+    fn webkit_user_content_manager_remove_filter(
+        manager: *mut WebKitUserContentManager,
+        filter: *mut WebKitUserContentFilter,
+    );
+    fn kosurf_block_rules() -> *const std::ffi::c_char;
+    fn kosurf_block_rules_id() -> *const std::ffi::c_char;
+    fn kosurf_page_limit_mib() -> u32;
     fn webkit_user_content_filter_store_save_finish(
         store: *mut WebKitUserContentFilterStore,
         result: *mut GAsyncResult,
@@ -3923,7 +3942,7 @@ unsafe extern "C" fn install_article_script() {
         article_user_script = ::core::ptr::null_mut::<WebKitUserScript>();
     }
     let mut js: *mut std::ffi::c_char = g_strdup_printf(
-        b"%s\n;(() => {\n  const frames = %s;\n  const ok = /^https?:$/.test(location.protocol) ||\n      location.href.startsWith('file:///opt/kosurf/articles/');\n  const own = ok && (!frames || window !== top);\n  let shown = %s;\n  if (shown && own) window.kosurfArticle(true);\n  const handler = window.webkit && webkit.messageHandlers &&\n      webkit.messageHandlers.kosurfArticle;\n  if (!handler) return;\n  (async () => {\n    for (;;) {\n      let on;\n      try { on = await handler.postMessage(shown); } catch (e) { return; }\n      if (on === 'again') { if (shown && own) window.kosurfArticle(true); continue; }\n      if (!!on !== shown) { shown = !!on; if (own) window.kosurfArticle(shown); }\n    }\n  })();\n})();\0"
+        b"%s\n;(() => {\n  const frames = %s;\n  const ok = /^https?:$/.test(location.protocol) ||\n      location.href.startsWith('file:///opt/kosurf/articles/');\n  const own = ok && (!frames || window !== top);\n  let shown = %s;\n  if (shown && own) window.kosurfArticle(true);\n  const handler = window.webkit && webkit.messageHandlers &&\n      webkit.messageHandlers.kosurfArticle;\n  if (!handler) return;\n  let latest = 0;\n  const ask = async () => {\n    const mine = ++latest;\n    for (;;) {\n      let on;\n      try { on = await handler.postMessage(shown); } catch (e) { return; }\n      if (mine !== latest) return;\n      if (on === 'again') { if (shown && own) window.kosurfArticle(true); continue; }\n      if (!!on !== shown) { shown = !!on; if (own) window.kosurfArticle(shown); }\n    }\n  };\n  ask();\n  addEventListener('pageshow', (e) => { if (e.persisted) ask(); });\n})();\0"
             as *const u8 as *const gchar,
         article_script,
         if all_frames != 0 {
@@ -4110,6 +4129,13 @@ unsafe extern "C" fn ui_update() {
             })
         } else {
             0i32
+        })
+        | (if artifact_requested != 0 {
+            0i32
+        } else if block_on != 0 {
+            384i32
+        } else {
+            128i32
         });
     let mut saved: *mut uint32_t = canvas;
     canvas = uibuf;
@@ -4576,6 +4602,12 @@ unsafe extern "C" fn ui_command(
             },
         );
         apply_article(article_on);
+    } else if strcmp(
+        command,
+        b"blocking\0" as *const u8 as *const std::ffi::c_char,
+    ) == 0
+    {
+        toggle_blocking();
     } else if strcmp(command, b"clean\0" as *const u8 as *const std::ffi::c_char) == 0 {
         if ek.clean.is_some() {
             ek.clean.expect("non-null function pointer")(1i32);
@@ -4593,7 +4625,7 @@ unsafe extern "C" fn native_edit() {
     ui_update();
 }
 unsafe extern "C" fn native_tap(mut x: i32, mut y: i32) {
-    static mut commands: [*const std::ffi::c_char; 19] = [
+    static mut commands: [*const std::ffi::c_char; 20] = [
         ::core::ptr::null::<std::ffi::c_char>(),
         b"back\0" as *const u8 as *const std::ffi::c_char,
         b"forward\0" as *const u8 as *const std::ffi::c_char,
@@ -4613,6 +4645,7 @@ unsafe extern "C" fn native_tap(mut x: i32, mut y: i32) {
         b"clean\0" as *const u8 as *const std::ffi::c_char,
         b"exit\0" as *const u8 as *const std::ffi::c_char,
         b"go\0" as *const u8 as *const std::ffi::c_char,
+        b"blocking\0" as *const u8 as *const std::ffi::c_char,
     ];
     let mut action: i32 = ks_tap(controls, LW, LH, x, y);
     if action == 5i32 {
@@ -4621,7 +4654,7 @@ unsafe extern "C" fn native_tap(mut x: i32, mut y: i32) {
     }
     if action <= 0i32
         || action as size_t
-            >= (::core::mem::size_of::<[*const std::ffi::c_char; 19]>() as usize)
+            >= (::core::mem::size_of::<[*const std::ffi::c_char; 20]>() as usize)
                 .wrapping_div(::core::mem::size_of::<*const std::ffi::c_char>() as usize)
     {
         ui_update();
@@ -4995,6 +5028,108 @@ unsafe extern "C" fn install_artifact_filter(
     webkit_user_content_filter_unref(load.filter as *mut WebKitUserContentFilter);
     return TRUE;
 }
+// Ads and trackers: the rules come from blocks.rs. WebKit compiles them once and
+// keeps the result in the profile's cache folder.
+static mut block_on: i32 = 1;
+static mut block_filter: *mut WebKitUserContentFilter = ::core::ptr::null_mut();
+static mut block_pending: i32 = 0;
+unsafe extern "C" fn block_ready(filter: *mut WebKitUserContentFilter) {
+    block_pending = 0;
+    if filter.is_null() {
+        eprintln!("blocking: rules unavailable");
+        return;
+    }
+    block_filter = filter;
+    if block_on != 0 {
+        webkit_user_content_manager_add_filter(page_content, filter);
+        println!("{} blocking ready", now_ms());
+    }
+}
+unsafe extern "C" fn block_saved(
+    source: *mut GObject,
+    result: *mut GAsyncResult,
+    _data: gpointer,
+) {
+    block_ready(webkit_user_content_filter_store_save_finish(
+        source.cast(),
+        result,
+        ::core::ptr::null_mut(),
+    ));
+}
+unsafe extern "C" fn block_loaded(
+    source: *mut GObject,
+    result: *mut GAsyncResult,
+    _data: gpointer,
+) {
+    let store: *mut WebKitUserContentFilterStore = source.cast();
+    let filter =
+        webkit_user_content_filter_store_load_finish(store, result, ::core::ptr::null_mut());
+    if !filter.is_null() {
+        block_ready(filter);
+        return;
+    }
+    let rules = kosurf_block_rules();
+    let bytes = g_bytes_new_static(rules.cast(), strlen(rules) as gsize);
+    let _drop_bytes = Release(bytes.cast(), unref_bytes);
+    webkit_user_content_filter_store_save(
+        store,
+        kosurf_block_rules_id() as *const gchar,
+        bytes,
+        ::core::ptr::null_mut(),
+        Some(block_saved as unsafe extern "C" fn(*mut GObject, *mut GAsyncResult, gpointer) -> ()),
+        NULL_0,
+    );
+}
+unsafe extern "C" fn start_blocking() {
+    // Artifact mode has a stricter list of its own.
+    if block_on == 0 || artifact_mode != 0 || page_content.is_null() || block_pending != 0 {
+        return;
+    }
+    if !block_filter.is_null() {
+        webkit_user_content_manager_add_filter(page_content, block_filter);
+        return;
+    }
+    let path = g_build_filename(
+        home as *const gchar,
+        b"cache\0" as *const u8 as *const std::ffi::c_char,
+        b"content-filters\0" as *const u8 as *const std::ffi::c_char,
+        NULL_0,
+    ) as *mut std::ffi::c_char;
+    let _drop_path = Release(path.cast(), g_free);
+    if g_mkdir_with_parents(path, 0o700 as gint) < 0i32 {
+        return;
+    }
+    let store = webkit_user_content_filter_store_new(path);
+    let _drop_store = Release(store.cast(), g_object_unref);
+    block_pending = 1;
+    webkit_user_content_filter_store_load(
+        store,
+        kosurf_block_rules_id() as *const gchar,
+        ::core::ptr::null_mut(),
+        Some(block_loaded as unsafe extern "C" fn(*mut GObject, *mut GAsyncResult, gpointer) -> ()),
+        NULL_0,
+    );
+}
+unsafe extern "C" fn toggle_blocking() {
+    block_on = (block_on == 0) as i32;
+    save_setting(
+        b"blocking\0" as *const u8 as *const std::ffi::c_char,
+        if block_on != 0 {
+            b"on\0" as *const u8 as *const std::ffi::c_char
+        } else {
+            b"off\0" as *const u8 as *const std::ffi::c_char
+        },
+    );
+    if block_on != 0 {
+        start_blocking();
+    } else if !block_filter.is_null() && !page_content.is_null() {
+        webkit_user_content_manager_remove_filter(page_content, block_filter);
+    }
+    println!("blocking: {}", if block_on != 0 { "on" } else { "off" });
+    if !view.is_null() && native_home == 0 {
+        webkit_web_view_reload(view);
+    }
+}
 unsafe extern "C" fn artifact_resource_category(
     mut uri: *const std::ffi::c_char,
 ) -> *const std::ffi::c_char {
@@ -5161,9 +5296,9 @@ unsafe extern "C" fn open_context() -> *mut WebKitWebContext {
     webkit_network_session_set_memory_pressure_settings(net);
     webkit_memory_pressure_settings_free(net);
     let mut web: *mut WebKitMemoryPressureSettings = webkit_memory_pressure_settings_new();
-    webkit_memory_pressure_settings_set_memory_limit(web, 384 as guint);
-    webkit_memory_pressure_settings_set_strict_threshold(web, 0.75f64);
-    webkit_memory_pressure_settings_set_conservative_threshold(web, 0.5f64);
+    webkit_memory_pressure_settings_set_memory_limit(web, kosurf_page_limit_mib() as guint);
+    webkit_memory_pressure_settings_set_strict_threshold(web, 0.85f64);
+    webkit_memory_pressure_settings_set_conservative_threshold(web, 0.65f64);
     let mut c: *mut WebKitWebContext = g_object_new(
         webkit_web_context_get_type(),
         b"memory-pressure-settings\0" as *const u8 as *const gchar,
@@ -5846,7 +5981,6 @@ unsafe extern "C" fn init_engine(mut address: *const std::ffi::c_char) -> gboole
     vb = wpe_view_backend_exportable_fdo_get_view_backend(exportable);
     let mut s: *mut WebKitSettings = webkit_settings_new();
     webkit_settings_set_enable_smooth_scrolling(s, FALSE);
-    webkit_settings_set_enable_page_cache(s, FALSE);
     webkit_settings_set_enable_write_console_messages_to_stdout(s, selftest as gboolean);
     let mut content: *mut WebKitUserContentManager = webkit_user_content_manager_new();
     let _drop_content = Release(content.cast(), g_object_unref);
@@ -5871,6 +6005,9 @@ unsafe extern "C" fn init_engine(mut address: *const std::ffi::c_char) -> gboole
             );
         }
     }
+    // Recent pages stay in memory, so Back shows them without loading again.
+    // An artifact session keeps its strict rules and starts every page afresh.
+    webkit_settings_set_enable_page_cache(s, (artifact_requested == 0) as gboolean);
     let mut context: *mut WebKitWebContext = open_context();
     if selftest == 0 {
         browser_cache_start(context, session, home);
@@ -6012,6 +6149,7 @@ unsafe extern "C" fn init_engine(mut address: *const std::ffi::c_char) -> gboole
         G_CONNECT_DEFAULT,
     );
     page_content = content;
+    start_blocking();
     open_article_channel(content);
     install_article_script();
     if artifact_mode != 0 {
@@ -6158,6 +6296,14 @@ pub unsafe extern "C" fn main_0(mut argc: i32, mut argv: *mut *mut std::ffi::c_c
             saved_article,
             b"on\0" as *const u8 as *const std::ffi::c_char,
         ) == 0) as i32;
+    let mut saved_blocking: *mut std::ffi::c_char =
+        read_setting(b"blocking\0" as *const u8 as *const std::ffi::c_char);
+    let _drop_saved_blocking = Release(saved_blocking.cast(), g_free);
+    block_on = (saved_blocking.is_null()
+        || strcmp(
+            saved_blocking,
+            b"off\0" as *const u8 as *const std::ffi::c_char,
+        ) != 0) as i32;
     rotation = choose_rotation();
     if g_file_get_contents(
         b"/opt/kosurf/ui/article.js\0" as *const u8 as *const gchar,

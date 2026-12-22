@@ -6,6 +6,11 @@ const LEAVE_LOW_MEMORY_KIB: u64 = 160 * 1024;
 const LOW_DISK_BYTES: u64 = 48 * MIB;
 const TRIM_INTERVAL_SECONDS: u64 = 60 * 60;
 
+// A page process may use this much before WebKit starts dropping its caches.
+const PAGE_LIMIT_MIB: u32 = 384;
+const PAGE_LIMIT_ROOMY_MIB: u32 = 512;
+const ROOMY_KIB: u64 = 600 * 1024;
+
 const LOW_MEMORY: u32 = 1;
 const TRIM_DISK: u32 = 2;
 
@@ -50,6 +55,22 @@ pub extern "C" fn kosurf_cache_policy(
     )
 }
 
+fn page_limit_mib(available_kib: Option<u64>) -> u32 {
+    match available_kib {
+        Some(kib) if kib >= ROOMY_KIB => PAGE_LIMIT_ROOMY_MIB,
+        _ => PAGE_LIMIT_MIB,
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn kosurf_page_limit_mib() -> u32 {
+    page_limit_mib(
+        std::fs::read_to_string("/proc/meminfo")
+            .ok()
+            .and_then(|meminfo| available_memory_kib(&meminfo)),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -74,6 +95,13 @@ mod tests {
         assert_eq!(policy(Some(128 * 1024), false, u64::MAX, 0), 0);
         assert_eq!(policy(Some(LEAVE_LOW_MEMORY_KIB), true, u64::MAX, 0), 0);
         assert_eq!(policy(None, true, u64::MAX, 0), LOW_MEMORY);
+    }
+
+    #[test]
+    fn page_limit_grows_only_with_room_to_spare() {
+        assert_eq!(page_limit_mib(Some(ROOMY_KIB)), 512);
+        assert_eq!(page_limit_mib(Some(ROOMY_KIB - 1)), 384);
+        assert_eq!(page_limit_mib(None), 384);
     }
 
     #[test]

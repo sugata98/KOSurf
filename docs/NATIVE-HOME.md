@@ -22,6 +22,14 @@ The history worker batches visits for 150 ms and finishes pending saves on norma
 
 WebKit handles HTTP caching and validation. The Rust policy reads available RAM every 30 seconds, switches to the low-memory cache model at 96 MiB or below, and restores the regular model at 160 MiB or above. Below 48 MiB of free space in the profile, it requests an asynchronous HTTP disk-cache clear at most once per hour per process. Cookies and website storage are excluded. This does not make arbitrary pages available offline.
 
+WebKit keeps the most recent pages in memory, so Back shows them as they were without loading them again. Pages that WebKit cannot suspend still reload. The low-memory cache model keeps none, and artifact sessions turn this off. A page restored this way asks for the current Article Mode setting, because it may have changed in the meantime.
+
+At startup the page process gets a memory limit of 512 MiB when at least 600 MiB is available, and 384 MiB otherwise. WebKit starts dropping its caches at 65% of the limit and drops as much as it can at 85%.
+
+## Ads and trackers
+
+`wpe/blocked-hosts.txt` lists advertising and tracking hosts. `wpe/blocks.rs` turns it into WebKit content rules that stop other sites from loading anything from those hosts or their subdomains. Opening one of the sites directly still works. WebKit compiles the rules once and stores them in `cache/content-filters` in the profile; a changed list gets a new name and is compiled again. The menu row **Block ads and trackers** turns this off for all sites, saves the choice and reloads the page. Artifact sessions use their own stricter rules instead.
+
 ## Build and verification
 
 Use Rust 2021 with the GNU armhf target for the in-engine library. The power helper and optional external supervisor use the musl target.

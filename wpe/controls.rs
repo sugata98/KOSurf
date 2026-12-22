@@ -17,6 +17,9 @@ const ARTICLE: i32 = 8;
 const READER: i32 = 16;
 const SAVE: i32 = 32;
 const SAVED: i32 = 64;
+const CAN_BLOCK: i32 = 128;
+const BLOCKING: i32 = 256;
+const ROWS: i32 = 391;
 const NORMAL: i32 = 0;
 const MENU: i32 = 1;
 const PICKER: i32 = 2;
@@ -546,8 +549,13 @@ impl Controls {
             ("clean", "Clear ghosting"),
             ("exit", "Close KOSurf"),
         ]);
+        if flags & CAN_BLOCK != 0 {
+            let i = self.rows.len() - 2;
+            self.rows.insert(i, ("blocking", "Block ads and trackers"));
+        }
+        let pitch = self.row_pitch(h);
         for (i, (id, name)) in self.rows.iter().enumerate() {
-            let y = 391 + i as i32 * 114;
+            let y = ROWS + i as i32 * pitch;
             c.screen.rule(y);
             let icon = match *id {
                 "stop" => "×",
@@ -562,6 +570,7 @@ impl Controls {
                 "library" => "≡",
                 "fullscreen" => "□",
                 "picker" => "↷",
+                "blocking" => "⊘",
                 "clean" => "✧",
                 _ => "⇥",
             };
@@ -576,6 +585,18 @@ impl Controls {
                 255,
                 name,
             );
+            if *id == "blocking" {
+                c.label(
+                    w - 346,
+                    y + 56,
+                    312,
+                    33,
+                    0,
+                    50,
+                    255,
+                    if flags & BLOCKING != 0 { "On" } else { "Off" },
+                )
+            }
             if *id == "picker" {
                 c.label(
                     w - 346,
@@ -593,6 +614,10 @@ impl Controls {
                 )
             }
         }
+    }
+    /// Eight rows fit a landscape screen only a little closer together.
+    fn row_pitch(&self, h: i32) -> i32 {
+        ((h - ROWS) / self.rows.len().max(1) as i32).min(114)
     }
     fn tap(&mut self, w: i32, h: i32, x: i32, y: i32) -> i32 {
         let edge = w - 500;
@@ -640,10 +665,14 @@ impl Controls {
                 }
             }
             MENU => {
-                if y < 391 {
+                if y < ROWS {
                     return if y >= 235 { 5 } else { 0 };
                 }
-                match self.rows.get(((y - 391) / 114) as usize).map(|v| v.0) {
+                match self
+                    .rows
+                    .get(((y - ROWS) / self.row_pitch(h)) as usize)
+                    .map(|v| v.0)
+                {
                     Some("reload") => 3,
                     Some("stop") => 4,
                     Some("bookmark") => 15,
@@ -651,6 +680,7 @@ impl Controls {
                     Some("fullscreen") => 7,
                     Some("picker") => 9,
                     Some("clean") => 16,
+                    Some("blocking") => 19,
                     Some("exit") => 17,
                     _ => 0,
                 }
@@ -819,6 +849,46 @@ mod tests {
             assert!(symbols
                 .iter()
                 .all(|k| k.x >= 0 && k.x + k.w <= w && k.y + 104 <= h));
+        }
+    }
+    #[test]
+    fn every_menu_row_is_on_screen_and_answers_taps() {
+        extern "C" fn no_paint(
+            _: i32,
+            _: i32,
+            _: i32,
+            _: i32,
+            _: i32,
+            _: i32,
+            _: i32,
+            _: *const c_char,
+        ) {
+        }
+        for (w, h) in [(1264, 1680), (1680, 1264)] {
+            for (flags, want) in [
+                (SAVE | CAN_BLOCK, vec![3, 15, 8, 7, 9, 19, 16, 17]),
+                (SAVE, vec![3, 15, 8, 7, 9, 16, 17]),
+                (CAN_BLOCK | BLOCKING, vec![3, 8, 7, 9, 19, 16, 17]),
+            ] {
+                let mut pixels = vec![0; (w * h) as usize];
+                let mut c = Controls::default();
+                let mut canvas = Canvas {
+                    screen: Screen {
+                        pixels: pixels.as_mut_ptr(),
+                        w,
+                        h,
+                        label: unused,
+                    },
+                    paint: no_paint,
+                };
+                c.update_toolbar(&mut canvas, MENU, flags, "https://a.test", "", "auto");
+                let pitch = c.row_pitch(h);
+                assert!(pitch >= 100 && ROWS + pitch * want.len() as i32 <= h);
+                let got: Vec<i32> = (0..want.len() as i32)
+                    .map(|i| c.tap(w, h, 200, ROWS + i * pitch + pitch / 2))
+                    .collect();
+                assert_eq!(got, want);
+            }
         }
     }
     #[test]

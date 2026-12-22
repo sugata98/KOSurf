@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Native start screen. All calls run on the GLib UI thread.
+mod blocks;
 mod cache;
 mod controls;
 mod panel;
