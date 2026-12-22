@@ -45,10 +45,14 @@ arm-linux-gnueabihf-gcc -O2 -Wall -Wextra -Wno-unused-parameter \
   -l:libgio-2.0.so.0 -l:libfreetype.so.6 -ldl -lpthread -lm \
   -Wl,-rpath-link="$lib" -Wl,--allow-shlib-undefined -s
 # The guard and the sleep helper are static: they run outside the image.
-for t in guard power; do
-  arm-linux-gnueabihf-gcc -O2 -Wall -Wextra -Werror -static -s \
-    "$src/wpe/kosurf-wpe-$t.c" -o "$app/kosurf-wpe-$t"
-done
+arm-linux-gnueabihf-gcc -O2 -Wall -Wextra -Werror -static -s \
+  "$src/wpe/kosurf-wpe-guard.c" -o "$app/kosurf-wpe-guard"
+
+if [[ -n ${KOSURF_POWER_BIN:-} ]]; then
+  install -m 755 "$KOSURF_POWER_BIN" "$app/kosurf-wpe-power"
+else
+  "$src/tools/build-wpe-power.sh" "$app/kosurf-wpe-power"
+fi
 
 # Optional static supervisor. The Debian packager can use a host cross-build.
 if [[ -n ${KOSURF_SUPERVISOR_BIN:-} ]]; then
@@ -66,15 +70,21 @@ opt="$root/opt/kosurf"
 mkdir -p "$opt/articles"
 install -m 755 "$tmp/kosurf-wpe" "$opt/kosurf-wpe"
 install -m 644 "$ink" "$opt/libkosurf-eink.so"
-install -m 644 "$src"/wpe/{start.html,self-test.html,bench.html} "$opt/"
-install -m 644 "$src"/preview/articles/{a,b}.html "$opt/articles/"
+install -m 644 "$src"/wpe/{start.html,demos.html,self-test.html,bench.html} "$opt/"
+# A clean checkout has no private preview articles.
+if [[ -f "$src/preview/articles/a.html" && -f "$src/preview/articles/b.html" ]]; then
+  install -m 644 "$src"/preview/articles/{a,b}.html "$opt/articles/"
+else
+  install -m 644 "$src/wpe/sample.html" "$opt/articles/a.html"
+  sed 's/class="standard"/class="reader"/' "$src/wpe/sample.html" >"$opt/articles/b.html"
+  sed -i 's/Postgres to FoundationDB/Counting in binary/g' "$opt/demos.html"
+fi
 # --self-test's nested frames (Article mode applies under articles/ only).
 install -d "$opt/articles/test"
 install -m 644 "$src"/wpe/frame-test/{top,a,b}.html "$opt/articles/test/"
-# The toolbar and menu: the same pages as the Chromium build.
-mkdir -p "$opt/ui/fonts"
-install -m 644 "$src"/chromium/shell/ui/{toolbar.html,toolbar.js,bridge.js,keyboard.js,kosurf.css,article.js} "$opt/ui/"
-install -m 644 "$src"/kobo/fonts/*.ttf "$src"/kobo/fonts/OFL.txt "$opt/ui/fonts/"
+# Only the isolated article script needs JavaScript.
+mkdir -p "$opt/ui"
+install -m 644 "$src/chromium/shell/ui/article.js" "$opt/ui/"
 : >"$root/etc/resolv.conf"
 : >"$root/mnt/onboard/.kobo/version"
 mkdir -p "$root/home/kosurf"

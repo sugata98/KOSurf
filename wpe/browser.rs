@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Native start screen. All calls run on the GLib UI thread.
 mod cache;
+mod controls;
+mod panel;
 mod places;
 use places::Places;
 use std::{
@@ -52,6 +54,9 @@ enum Action {
     Tab(usize),
     Open(usize),
     Remove(usize),
+    TogglePin(usize),
+    OpenPin(usize),
+    TurnPins(i32),
     Link(&'static str),
     Turn(i32),
     Clear,
@@ -62,6 +67,7 @@ struct Hit(i32, i32, i32, i32, Action);
 struct State {
     tab: usize,
     page: usize,
+    pins_page: usize,
     confirm: bool,
     error: bool,
     hits: Vec<Hit>,
@@ -71,11 +77,8 @@ pub struct Browser {
     places: Places,
     ui: State,
 }
-const LINKS: [(&str, &str); 3] = [
-    ("Claude", "https://claude.ai/"),
-    ("Article A", "file:///opt/kosurf/articles/a.html"),
-    ("Article B", "file:///opt/kosurf/articles/b.html"),
-];
+const PINS_PER_PAGE: usize = 3;
+
 fn host(url: &str) -> &str {
     url.split_once("://")
         .map_or(url, |(_, v)| v)
@@ -120,13 +123,45 @@ impl Browser {
         }
         let mut top = 289;
         if ui.tab == 0 {
-            s.text(60, 339, w - 120, 30, 1, 74, "QUICK LINKS");
-            for (i, (title, url)) in LINKS.iter().enumerate() {
+            s.text(60, 339, w - 550, 30, 1, 74, "QUICK LINKS");
+            let pins = self.places.bookmarks.iter().filter(|entry| entry.pinned);
+            let pin_count = pins.clone().count();
+            let last = pin_count.saturating_sub(1) / PINS_PER_PAGE;
+            ui.pins_page = ui.pins_page.min(last);
+            if pin_count == 0 {
+                s.text(61, 443, w - 120, 34, 0, 64, "Pin a page from Bookmarks.");
+            }
+            if ui.pins_page > 0 {
+                s.text(w - 495, 339, 195, 34, 1, 20, "← Previous");
+                ui.hits
+                    .push(Hit(w - 510, 294, 205, 83, Action::TurnPins(-1)));
+            }
+            if ui.pins_page < last {
+                s.text(w - 221, 339, 160, 34, 1, 20, "Next →");
+                ui.hits
+                    .push(Hit(w - 240, 294, 195, 83, Action::TurnPins(1)));
+            }
+            for (i, entry) in pins
+                .skip(ui.pins_page * PINS_PER_PAGE)
+                .take(PINS_PER_PAGE)
+                .enumerate()
+            {
                 let x = 60 + i as i32 * col;
+                let title = if entry.title.trim().is_empty() || entry.title.chars().count()>13 {
+                    host(&entry.url)
+                } else {
+                    &entry.title
+                };
                 s.outline(x, 388, col - 17, 121, 21);
-                s.text(x + 27, 448, col - 107, 36, 1, 15, title);
+                s.text(x + 24, 448, col - 102, 33, 1, 15, title.strip_prefix("www.").unwrap_or(title));
                 s.text(x + col - 94, 446, 60, 41, 0, 30, "↗");
-                ui.hits.push(Hit(x, 388, col - 17, 121, Action::Link(url)));
+                ui.hits.push(Hit(
+                    x,
+                    388,
+                    col - 17,
+                    121,
+                    Action::OpenPin(ui.pins_page * PINS_PER_PAGE + i),
+                ));
             }
             top = 554;
         }
@@ -170,6 +205,16 @@ impl Browser {
             );
             ui.hits.push(Hit(w - 430, top, 385, 99, Action::Clear));
         }
+        if ui.tab == 1 {
+            s.text(w - 290, top + 44, 225, 30, 0, 30, "Offline demos ↗");
+            ui.hits.push(Hit(
+                w - 315,
+                top,
+                270,
+                96,
+                Action::Link("file:///opt/kosurf/demos.html"),
+            ));
+        }
         top += 104;
         s.rule(top);
         let rows = ((h - top - 114) / 148).max(1) as usize;
@@ -211,19 +256,33 @@ impl Browser {
             } else {
                 &e.title
             };
-            s.text(62, y + 49, w - 245, 40, 1, 10, title);
+            let open_width = if ui.tab == 1 { w - 398 } else { w - 235 };
+            s.text(62, y + 49, open_width - 10, 40, 1, 10, title);
             let sub = e.url.split(['?', '#']).next().unwrap_or(domain);
             s.text(
                 62,
                 y + 105,
-                w - 245,
+                open_width - 10,
                 31,
                 0,
                 70,
                 sub.strip_prefix("https://").unwrap_or(sub),
             );
             s.rule(y + 148);
-            ui.hits.push(Hit(60, y, w - 235, 148, Action::Open(i)));
+            ui.hits.push(Hit(60, y, open_width, 148, Action::Open(i)));
+            if ui.tab == 1 {
+                s.text(
+                    w - 310,
+                    y + 74,
+                    125,
+                    34,
+                    e.pinned as i32,
+                    30,
+                    if e.pinned { "Unpin" } else { "Pin" },
+                );
+                ui.hits
+                    .push(Hit(w - 338, y, 163, 148, Action::TogglePin(i)));
+            }
             if ui.tab == 0 {
                 s.text(w - 134, y + 74, 80, 46, 0, 22, "→");
                 ui.hits.push(Hit(w - 175, y, 135, 148, Action::Open(i)));
@@ -272,6 +331,20 @@ impl Browser {
             Action::Tab(t) => {
                 ui.tab = t;
                 ui.page = 0
+            }
+            Action::TurnPins(n) => ui.pins_page = ui.pins_page.saturating_add_signed(n as isize),
+            Action::TogglePin(i) => ui.error = !self.places.toggle_pin(i),
+            Action::OpenPin(i) => {
+                if let Some(entry) = self
+                    .places
+                    .bookmarks
+                    .iter()
+                    .filter(|entry| entry.pinned)
+                    .nth(i)
+                {
+                    ui.url = CString::new(entry.url.as_str()).ok();
+                    return 1;
+                }
             }
             Action::Remove(i) => ui.error = !self.places.remove(hist, i),
             Action::Link(url) => {
@@ -369,6 +442,47 @@ mod tests {
     extern "C" fn label(x: i32, y: i32, _: i32, _: i32, _: i32, _: i32, _: *const c_char) {
         assert!(x >= 0 && y >= 0);
     }
+    #[test]
+    fn bookmarks_pin_and_home_pages_open_the_correct_destination() {
+        let dir = std::env::temp_dir().join(format!("ks-pins-{}", std::process::id()));
+        let mut b = Browser {
+            places: Places::open(&dir),
+            ui: State::default(),
+        };
+        let (w, h) = (1264, 1568);
+        let mut pixels = vec![0u32; (w * h) as usize];
+        let render =
+            |b: &mut Browser, p: &mut Vec<u32>| unsafe { ks_draw(b, p.as_mut_ptr(), w, h, label) };
+        for i in 0..4 {
+            assert!(b.places.toggle(&format!("https://example.com/{i}"), "Test"));
+        }
+        render(&mut b, &mut pixels);
+        assert_eq!(ks_event(&mut b, 110, 420, 0), 0);
+        ks_event(&mut b, 520, 210, 0);
+        render(&mut b, &mut pixels);
+        for i in 0..4 {
+            assert_eq!(ks_event(&mut b, w - 270, 460 + i * 148, 0), 0);
+        }
+        assert_eq!(ks_event(&mut b, w - 180, 326, 0), 1);
+        assert_eq!(
+            b.ui.url.as_ref().unwrap().as_bytes(),
+            b"file:///opt/kosurf/demos.html"
+        );
+        ks_event(&mut b, 110, 210, 0);
+        render(&mut b, &mut pixels);
+        ks_event(&mut b, w - 150, 325, 0);
+        render(&mut b, &mut pixels);
+        assert_eq!(b.ui.pins_page, 1);
+        assert_eq!(ks_event(&mut b, 110, 420, 0), 1);
+        assert_eq!(
+            b.ui.url.as_ref().unwrap().as_bytes(),
+            b"https://example.com/0"
+        );
+        ks_event(&mut b, w - 430, 325, 0);
+        assert_eq!(b.ui.pins_page, 0);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     #[test]
     fn controls_and_pagination_in_both_rotations() {
         let dir = std::env::temp_dir().join(format!("ks-home-{}", std::process::id()));

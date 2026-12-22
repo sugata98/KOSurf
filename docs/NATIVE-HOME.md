@@ -1,13 +1,14 @@
 # Native Home on KOSurf WebKit
 
-Choose **Tools → KOSurf → Library** in KOReader, or tap the books icon in the toolbar. The address field opens the keyboard. The existing Claude and two offline demo shortcuts remain available. Home, Bookmarks and History share a native Rust view drawn into the browser page buffer with the existing FreeType text renderer. The local start document provides the navigation entry. Web pages have no JavaScript bridge to the lists.
+Choose **Tools → KOSurf → Library** in KOReader, or tap the books icon in the toolbar. The address field opens the keyboard. Choose **Bookmarks → Offline demos** for the local samples. Home, Bookmarks and History share a native Rust view drawn into the browser page buffer with the existing FreeType text renderer. The local start document provides the navigation entry. Web pages have no JavaScript bridge to the lists.
 
 - Use **⋯ → Add bookmark** on a web page. Tap again to remove it.
+- In **Bookmarks**, tap **Pin** to show the site on Home. **Unpin** keeps the bookmark. Quick links show three per page with independent Previous and Next controls. Removing a bookmark also removes its pin.
 - Open a row to revisit it. The × removes that row from the current list.
 - Swipe vertically, use Next and Previous, or press the page buttons for longer lists.
 - **Clear history** needs a second tap. Clearing the list preserves bookmarks, cookies, site storage and the current WebKit back stack.
 
-The profile stores bookmarks and up to 200 distinct recent URLs in places.tsv. Records contain a title, address and timestamp. The store excludes local files, embedded credentials and common sign-in and token URLs. Ordinary URLs can contain sensitive path and query data. Treat the profile image as private. The file is saved by atomic replacement and survives switching WebKit modes.
+The profile stores bookmarks and up to 200 distinct recent URLs in places.tsv. The v2 file adds pin state to the title, address and timestamp. KOSurf reads v1 records as unpinned. Back up the old profile before downgrading because v1 cannot read the new format. The store excludes local files, embedded credentials and common sign-in and token URLs. Ordinary URLs can contain sensitive path and query data. Treat the profile image as private. The file is saved by atomic replacement and survives switching WebKit modes.
 
 ## Cache behavior
 
@@ -15,13 +16,14 @@ WebKit handles HTTP caching and validation. The Rust policy reads available RAM 
 
 ## Build and verification
 
-Use Rust 2021 with the GNU armhf target for the in-engine library. The optional external supervisor uses the musl target.
+Use Rust 2021 with the GNU armhf target for the in-engine library. The power helper and optional external supervisor use the musl target.
 
 ```sh
-rustup target add armv7-unknown-linux-gnueabihf
+rustup target add armv7-unknown-linux-gnueabihf armv7-unknown-linux-musleabihf
 rustc --edition=2021 --test wpe/browser.rs -o /tmp/kosurf-browser-test
 /tmp/kosurf-browser-test
 tools/build-wpe-browser.sh /tmp/libbrowser.a
+tools/build-wpe-power.sh /tmp/kosurf-wpe-power
 ```
 
-The Debian packager builds the library automatically or accepts a prebuilt archive via KOSURF_BROWSER_LIB. Install engine.img and kosurf-wpe-power together with the browser closed. The sleep notification uses SIGWINCH to leave SIGUSR1 available to JavaScriptCore. Keep the profile in data/ intact during upgrades and rollbacks.
+The Debian packager builds the library automatically or accepts a prebuilt archive via KOSURF_BROWSER_LIB. Use KOSURF_POWER_BIN for a prebuilt static power helper. Install engine.img and kosurf-wpe-power together with the browser closed. The sleep notification uses SIGWINCH to leave SIGUSR1 available to JavaScriptCore. Keep the profile in data/ intact during upgrades and rollbacks.

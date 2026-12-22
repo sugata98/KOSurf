@@ -1,11 +1,39 @@
 # KOSurf
 
-A modern web browser for Kobo e-readers, built on Chromium and tuned for E Ink.
+A browser for reading interactive articles on Kobo. Open a website, pin a bookmark to Home or turn the reader sideways for a wider diagram. KOSurf runs on the device and launches from KOReader.
 
-KOSurf runs Chromium's rendering engine directly on the Kobo's framebuffer and
-drives the E Ink panel itself, so pages with real JavaScript, CSS animation and
-colour (on Kaleido panels such as the Kobo Libra Colour) work on the device.
-It launches from KOReader.
+| Home | Bookmarks | Article Mode |
+|:---:|:---:|:---:|
+| [![Home with pinned sites and recent pages](docs/screenshots/home.png)](docs/screenshots/home.png) | [![Pin and unpin saved pages](docs/screenshots/bookmarks.png)](docs/screenshots/bookmarks.png) | [![Article Mode with a database diagram](docs/screenshots/reading.png)](docs/screenshots/reading.png) |
+
+<details>
+<summary>See the keyboard, rotation menu and landscape view</summary>
+
+| Address keyboard | Orientation |
+|:---:|:---:|
+| ![Native address keyboard](docs/screenshots/keyboard.png) | ![Auto-rotate, portrait and landscape controls](docs/screenshots/orientation.png) |
+
+![Reading in landscape on a Kobo Libra Colour](docs/screenshots/landscape.png)
+
+</details>
+
+Captured from the framebuffer of a Kobo Libra Colour with a separate demo profile, sample bookmarks and a local article. The physical panel has different colour and refresh characteristics.
+
+## WebKit edition
+
+This branch uses WPE WebKit for web content. Rust draws the toolbar, menus, keyboards and home page. It also handles input decoding, framebuffer updates, saved pages, cache policy, power events and WebKit restarts. C connects those components to WebKit, FreeType and FBInk. Article Mode uses JavaScript in an isolated world.
+
+1. In KOReader, choose **Tools → KOSurf → Library** with the WebKit engine selected.
+2. Open a site and choose **⋯ → Add bookmark**.
+3. Tap the books icon, open **Bookmarks** and tap **Pin**. Return to **Home** to open it in one tap.
+
+See [native controls and build instructions](docs/NATIVE-HOME.md) and [WebKit artifact compatibility](docs/WEBKIT-ARTIFACTS.md). The source package includes a binary-counting demo. Local builds can use their own preview articles.
+
+**Experimental on stock Kobo firmware.** WebKit’s usual per-process sandbox is unavailable. Use trusted content and back up the profile before upgrading.
+
+## Chromium edition
+
+The repository also includes the original Chromium implementation. The following notes and build commands describe that edition.
 
 **Experimental build for Kobo Libra Colour.** The launcher runs Chromium
 without its process sandbox. Use trusted local files and avoid signing in
@@ -55,6 +83,7 @@ reopen the page. On battery, waking normally returns to the page.
 
 | Directory | Contents |
 |---|---|
+| `wpe/` | Native Rust controls, WPE host, launcher and helpers |
 | `chromium/ozone` | Ozone platform that draws to the Linux framebuffer and reads Kobo touch and button input |
 | `chromium/shell` | The reader shell: toolbar, library, reading progress, full-screen mode |
 | `chromium/patches` | Small changes to Chromium needed on Kobo kernels |

@@ -11,13 +11,15 @@ const HISTORY_LIMIT: usize = 200;
 const URL_LIMIT: usize = 8192;
 const TITLE_LIMIT: usize = 512;
 const FILE_NAME: &str = "places.tsv";
-const HEADER: &str = "kosurf-places-v1";
+const LEGACY_HEADER: &str = "kosurf-places-v1";
+const HEADER: &str = "kosurf-places-v2";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Entry {
     pub url: String,
     pub title: String,
     pub time: u64,
+    pub pinned: bool,
 }
 
 pub struct Places {
@@ -81,6 +83,15 @@ impl Places {
         self.bookmarks.iter().any(|entry| entry.url == url)
     }
 
+    pub fn toggle_pin(&mut self, index: usize) -> bool {
+        let mut bookmarks = self.bookmarks.clone();
+        let Some(entry) = bookmarks.get_mut(index) else {
+            return false;
+        };
+        entry.pinned = !entry.pinned;
+        self.replace(bookmarks, self.history.clone())
+    }
+
     pub fn remove(&mut self, history: bool, index: usize) -> bool {
         let mut bookmarks = self.bookmarks.clone();
         let mut visits = self.history.clone();
@@ -118,6 +129,7 @@ fn new_entry(url: &str, title: &str) -> Option<Entry> {
     allowed_url(url).then(|| Entry {
         url: url.to_owned(),
         title: clean_title(title),
+        pinned: false,
         time: SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
@@ -216,17 +228,20 @@ fn decoded_name(input: &str) -> String {
 fn read_entries(reader: impl BufRead) -> io::Result<(Vec<Entry>, Vec<Entry>)> {
     let invalid = || io::Error::new(io::ErrorKind::InvalidData, "invalid places file");
     let mut lines = reader.lines();
-    if lines.next().transpose()?.as_deref() != Some(HEADER) {
-        return Err(invalid());
-    }
+    let legacy = match lines.next().transpose()?.as_deref() {
+        Some(LEGACY_HEADER) => true,
+        Some(HEADER) => false,
+        _ => return Err(invalid()),
+    };
     let mut bookmarks = Vec::new();
     let mut history = Vec::new();
     for line in lines {
         let line = line?;
         let mut fields = line.splitn(4, '\t');
-        let list = match fields.next() {
-            Some("b") => &mut bookmarks,
-            Some("h") => &mut history,
+        let (list, pinned) = match fields.next() {
+            Some("b") => (&mut bookmarks, false),
+            Some("p") if !legacy => (&mut bookmarks, true),
+            Some("h") => (&mut history, false),
             _ => return Err(invalid()),
         };
         let time = fields
@@ -240,6 +255,7 @@ fn read_entries(reader: impl BufRead) -> io::Result<(Vec<Entry>, Vec<Entry>)> {
                 url: url.to_owned(),
                 title: clean_title(title),
                 time,
+                pinned,
             });
         }
     }
@@ -269,6 +285,11 @@ fn write_entries(dir: &Path, bookmarks: &[Entry], history: &[Entry]) -> io::Resu
         writeln!(output, "{HEADER}")?;
         for (kind, entries) in [("b", bookmarks), ("h", history)] {
             for entry in entries {
+                let kind = if entry.pinned && kind == "b" {
+                    "p"
+                } else {
+                    kind
+                };
                 writeln!(
                     output,
                     "{kind}\t{}\t{}\t{}",
@@ -307,6 +328,34 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[test]
+    fn migrates_legacy_bookmarks_and_keeps_pins_independent_of_history() {
+        let profile = Profile::new();
+        let url = "https://example.com/";
+        fs::create_dir_all(&profile.0).unwrap();
+        let file = profile.0.join(FILE_NAME);
+        fs::write(
+            &file,
+            format!("{LEGACY_HEADER}\nb\t12\t{url}\tExample\nh\t13\t{url}\tExample\n"),
+        )
+        .unwrap();
+        let mut places = Places::open(&profile.0);
+        assert!(places.saved(url));
+        assert!(!places.bookmarks[0].pinned);
+        assert!(places.toggle_pin(0));
+        assert!(places.clear_history());
+        let mut places = Places::open(&profile.0);
+        assert_eq!(places.bookmarks[0].time, 12);
+        assert!(places.bookmarks[0].pinned);
+        assert!(places.history.is_empty());
+        assert!(places.toggle_pin(0));
+        assert!(!Places::open(&profile.0).bookmarks[0].pinned);
+        assert!(places.toggle_pin(0));
+        assert!(places.remove(false, 0));
+        assert!(places.toggle(url, "Example"));
+        assert!(!Places::open(&profile.0).bookmarks[0].pinned);
     }
 
     #[test]
