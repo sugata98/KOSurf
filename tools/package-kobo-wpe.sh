@@ -4,7 +4,7 @@
 #
 # Builds KOSurf's WebKit engine for the Kobo, in an empty staging folder:
 #
-#   package-kobo-wpe.sh WPE_OUT libkosurf-eink.so STAGE
+#   package-kobo-wpe.sh WPE_OUT FBINK_BUILD STAGE
 #
 # WPE_OUT is a folder made by make-wpe-root.sh. Run on Debian with
 # gcc-arm-linux-gnueabihf, e2fsprogs, gzip and Rust (see docs/NATIVE-HOME.md).
@@ -16,7 +16,7 @@
 set -euo pipefail
 src=$(cd "$(dirname "$0")/.." && pwd)
 wpe=$(realpath "${1:?folder from make-wpe-root.sh}")
-ink=$(realpath "${2:?libkosurf-eink.so}")
+fb=$(realpath "${2:?FBInk folder with Release/static and libi2c-staged}")
 stage=$(realpath -m "${3:?new staging folder}")
 mkdir "$stage"
 app="$stage/.adds/kosurf-webkit"
@@ -25,28 +25,14 @@ mkdir -p "$app/licenses" "$plugin"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
-# The browser, linked against the image's own libraries.
-if [[ -n ${KOSURF_BROWSER_LIB:-} ]]; then
-  cp "$KOSURF_BROWSER_LIB" "$tmp/libbrowser.a"
-else
-  "$src/tools/build-wpe-browser.sh" "$tmp/libbrowser.a"
+# Link the Rust host, privilege guard and display driver. FBInk is external.
+archives=${KOSURF_RUST_ARCHIVES:-$tmp/archives}
+if [[ -z ${KOSURF_RUST_ARCHIVES:-} ]]; then
+  "$src/tools/build-wpe-browser.sh" "$archives"
 fi
-sys="$wpe/sysroot"
-inc="$sys/usr/include"
-lib="$wpe/root/usr/lib/arm-linux-gnueabihf"
-arm-linux-gnueabihf-gcc -O2 -Wall -Wextra -Wno-unused-parameter \
-  -Wno-deprecated-declarations -march=armv7-a -mfpu=neon -mfloat-abi=hard \
-  -I"$inc/wpe-webkit-2.0" -I"$inc/wpe-webkit-2.0/wpe-platform" -I"$inc/wpe-1.0" \
-  -I"$inc/wpe-fdo-1.0" -I"$inc/libsoup-3.0" -I"$inc/glib-2.0" -I"$inc/freetype2" \
-  -I"$sys/usr/lib/arm-linux-gnueabihf/glib-2.0/include" -isystem "$inc" \
-  "$src/wpe/kosurf-wpe.c" "$tmp/libbrowser.a" -o "$tmp/kosurf-wpe" -L"$lib" \
-  -l:libWPEWebKit-2.0.so.1 -l:libWPEBackend-fdo-1.0.so.1 -l:libwpe-1.0.so.1 \
-  -l:libwayland-server.so.0 -l:libgobject-2.0.so.0 -l:libglib-2.0.so.0 \
-  -l:libgio-2.0.so.0 -l:libfreetype.so.6 -ldl -lpthread -lm \
-  -Wl,-rpath-link="$lib" -Wl,--allow-shlib-undefined -s
-# The guard and the sleep helper are static: they run outside the image.
-arm-linux-gnueabihf-gcc -O2 -Wall -Wextra -Werror -static -s \
-  "$src/wpe/kosurf-wpe-guard.c" -o "$app/kosurf-wpe-guard"
+"$src/tools/link-wpe-rust.sh" "$archives" "$wpe" "$fb" "$tmp"
+install -m 755 "$tmp/kosurf-wpe-guard" "$app/kosurf-wpe-guard"
+ink=$tmp/libkosurf-eink.so
 
 if [[ -n ${KOSURF_POWER_BIN:-} ]]; then
   install -m 755 "$KOSURF_POWER_BIN" "$app/kosurf-wpe-power"

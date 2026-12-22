@@ -13,7 +13,7 @@
 # device nodes, a private /tmp and the saved profile (data/profile.img), and
 # kosurf-wpe-guard runs the browser inside it as KOSurf's own user.
 #
-# Settings come from the environment (see kosurf-wpe.c):
+# Settings come from the environment (see host.rs):
 #   KOSURF_ROTATION, KOSURF_TOUCH, KOSURF_EINK_*
 
 DIR="${KOSURF_DIR:-$(cd "$(dirname "$0")" && pwd)}"

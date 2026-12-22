@@ -1,4 +1,4 @@
-// Framebuffer damage and Linux input decoding. The C host owns device handles
+// Framebuffer damage and Linux input decoding. The WebKit host owns device handles
 // and dispatches the resulting events to WPE and FBInk.
 
 #[repr(C)]
@@ -60,18 +60,27 @@ pub unsafe extern "C" fn kosurf_panel_present(
         return 1;
     }
 
-    // The C host supplies a contiguous canvas and a separate mapped
+    // The WebKit host supplies a contiguous canvas and a separate mapped
     // framebuffer. The mapping only needs to include the last visible pixel.
     let (lw, pw, ph) = (lw as usize, pw as usize, ph as usize);
     let src = unsafe { std::slice::from_raw_parts(canvas, lw * lh as usize) };
     let dst = unsafe { std::slice::from_raw_parts_mut(fb, (ph - 1) * stride + pw) };
     let (x, y, right, bottom) = (x as usize, y as usize, right as usize, bottom as usize);
     match rotation {
-        90 => {
-            for lx in x..right {
-                let row = &mut dst[lx * stride..][..pw];
-                for ly in y..bottom {
-                    row[pw - 1 - ly] = src[ly * lw + lx];
+        90 | 270 => {
+            // Keep a 16x16 source block hot while transposing it. Clip the last
+            // tile in both directions so narrow E Ink updates stay narrow.
+            for ty in (y..bottom).step_by(16) {
+                let end = (ty + 16).min(bottom);
+                for tx in (x..right).step_by(16) {
+                    for lx in tx..(tx + 16).min(right) {
+                        let dy = if rotation == 90 { lx } else { ph - 1 - lx };
+                        let row = &mut dst[dy * stride..][..pw];
+                        for ly in ty..end {
+                            let dx = if rotation == 90 { pw - 1 - ly } else { ly };
+                            row[dx] = src[ly * lw + lx];
+                        }
+                    }
                 }
             }
         }
@@ -81,14 +90,6 @@ pub unsafe extern "C" fn kosurf_panel_present(
                 let pixels = &src[ly * lw..][x..right];
                 for (dest, pixel) in row.iter_mut().zip(pixels.iter().rev()) {
                     *dest = *pixel;
-                }
-            }
-        }
-        270 => {
-            for lx in x..right {
-                let row = &mut dst[(ph - 1 - lx) * stride..][..pw];
-                for ly in y..bottom {
-                    row[ly] = src[ly * lw + lx];
                 }
             }
         }

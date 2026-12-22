@@ -42,7 +42,7 @@ Captured from the framebuffer of a Kobo Libra Colour with a separate demo profil
 
 ## WebKit edition
 
-This branch uses WPE WebKit for web content. Rust draws the toolbar, menus, keyboards and home page. It also handles input decoding, framebuffer updates, saved pages, cache policy, power events and WebKit restarts. C connects those components to WebKit, FreeType and FBInk. Article Mode uses JavaScript in an isolated world.
+This branch uses WPE WebKit for web content. Rust draws the toolbar, menus, keyboards and home page. It also handles input decoding, framebuffer updates, saved pages, cache policy, power events and WebKit restarts. The Beta 2 source uses Rust for the compositor, browser host, privilege guard and display policy. It links to WebKit, FreeType and FBInk through their native APIs. Article Mode uses JavaScript in an isolated world.
 
 ### Pin a site to Home
 

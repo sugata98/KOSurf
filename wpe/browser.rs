@@ -366,7 +366,7 @@ impl Browser {
         0
     }
 }
-// The C adapter owns one instance for the main loop. Strings are borrowed only
+// The WebKit host owns one instance for the main loop. Strings are borrowed only
 // for the call. The returned destination stays valid until the next action.
 unsafe fn string<'a>(s: *const c_char) -> &'a str {
     if s.is_null() {

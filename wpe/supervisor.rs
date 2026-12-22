@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Sugata Roy
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Host-side supervisor for the mounted WPE engine. The C guard retains
+// Host-side supervisor for the mounted WPE engine. The Rust guard retains
 // responsibility for the chroot, browser identity and seccomp filter.
 
 use std::collections::HashSet;
