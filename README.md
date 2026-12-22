@@ -2,9 +2,9 @@
 
 A browser for reading interactive articles on Kobo. Open a website, pin a bookmark to Home or turn the reader sideways for a wider diagram. KOSurf runs on the device and launches from KOReader.
 
-## [⬇ Download KOSurf WebKit for Kobo Libra Colour · 149 MiB ZIP](https://github.com/sugata98/KOSurf/releases/download/webkit-v0.1.0-beta.1/KOSurf-WebKit-0.1.0-beta.1-Libra-Colour.zip)
+## [⬇ Download KOSurf WebKit for Kobo Libra Colour · 149 MiB ZIP](https://github.com/sugata98/KOSurf/releases/download/webkit-v0.1.0-beta.2/KOSurf-WebKit-0.1.0-beta.2-Libra-Colour.zip)
 
-**v0.1.0 Beta 1** · [Installation steps](#install-kosurf-webkit) · [Release notes and known issues](https://github.com/sugata98/KOSurf/releases/tag/webkit-v0.1.0-beta.1) · [SHA-256 checksum](https://github.com/sugata98/KOSurf/releases/download/webkit-v0.1.0-beta.1/SHA256SUMS.txt)
+**v0.1.0 Beta 2** · [Installation steps](#install-kosurf-webkit) · [Release notes and known issues](https://github.com/sugata98/KOSurf/releases/tag/webkit-v0.1.0-beta.2) · [SHA-256 checksum](https://github.com/sugata98/KOSurf/releases/download/webkit-v0.1.0-beta.2/SHA256SUMS.txt)
 
 The ZIP includes the KOReader plugin, WebKit engine and runtime libraries. This beta targets the **Kobo Libra Colour**. Other models are untested.
 
@@ -29,7 +29,7 @@ Captured from the framebuffer of a Kobo Libra Colour with a separate demo profil
 
 1. **Check your Kobo.** Install KOReader first. Confirm that `.adds/koreader` exists and that you have at least **1 GiB free** on the reader.
 2. **Connect over USB.** Close KOSurf, exit KOReader, plug in the Kobo and tap **Connect**. If upgrading, back up `.adds/kosurf-webkit` and `.adds/koreader/plugins/kosurf.koplugin` to your computer.
-3. **Extract the [installable ZIP](https://github.com/sugata98/KOSurf/releases/download/webkit-v0.1.0-beta.1/KOSurf-WebKit-0.1.0-beta.1-Libra-Colour.zip) to the top level of the Kobo drive.** Merge the hidden `.adds` folder with the existing one. Overwrite only matching files. **Keep `.adds/kosurf-webkit/data` intact** to preserve logins, bookmarks and history. In Finder, press **Command + Shift + .** to show hidden files.
+3. **Extract the [installable ZIP](https://github.com/sugata98/KOSurf/releases/download/webkit-v0.1.0-beta.2/KOSurf-WebKit-0.1.0-beta.2-Libra-Colour.zip) to the top level of the Kobo drive.** Merge the hidden `.adds` folder with the existing one. Overwrite only matching files. **Keep `.adds/kosurf-webkit/data` intact** to preserve logins, bookmarks and history. In Finder, press **Command + Shift + .** to show hidden files.
 4. **Check the folder layout.** These files should be directly under the Kobo drive, without an extra folder named after the ZIP.
    - `.adds/koreader/plugins/kosurf.koplugin/main.lua`
    - `.adds/kosurf-webkit/engine.img`
@@ -42,7 +42,7 @@ Captured from the framebuffer of a Kobo Libra Colour with a separate demo profil
 
 ## WebKit edition
 
-This branch uses WPE WebKit for web content. Rust draws the toolbar, menus, keyboards and home page. It also handles input decoding, framebuffer updates, saved pages, cache policy, power events and WebKit restarts. The Beta 2 source uses Rust for the compositor, browser host, privilege guard and display policy. It links to WebKit, FreeType and FBInk through their native APIs. Article Mode uses JavaScript in an isolated world.
+This branch uses WPE WebKit for web content. Rust draws the toolbar, menus, keyboards and home page. It also handles input decoding, framebuffer updates, saved pages, cache policy, power events and WebKit restarts. Since Beta 2, Rust also covers the compositor, browser host, privilege guard and display policy. It links to WebKit, FreeType and FBInk through their native APIs. Article Mode uses JavaScript in an isolated world.
 
 ### Pin a site to Home
 
