@@ -516,6 +516,7 @@ mod tests {
             assert!(b.ui.confirm);
             assert_eq!(b.places.history.len(), 15);
         }
+        drop(b);
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

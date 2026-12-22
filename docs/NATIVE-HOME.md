@@ -10,6 +10,14 @@ Choose **Tools → KOSurf → Library** in KOReader, or tap the books icon in th
 
 The profile stores bookmarks and up to 200 distinct recent URLs in places.tsv. The v2 file adds pin state to the title, address and timestamp. KOSurf reads v1 records as unpinned. Back up the old profile before downgrading because v1 cannot read the new format. The store excludes local files, embedded credentials and common sign-in and token URLs. Ordinary URLs can contain sensitive path and query data. Treat the profile image as private. The file is saved by atomic replacement and survives switching WebKit modes.
 
+## Startup and persistence
+
+Home paints before WebKit starts. The next idle callback warms the local start document so the first link usually opens with a running engine. This does not fetch any pinned sites. A link tapped during cookie cleanup waits for cleanup to finish. Direct launches and resumed pages start WebKit immediately.
+
+The keyboard reuses its layout until the geometry or mode changes. Ordinary typing redraws the address field. Shift, symbol changes, validation messages and rotation can trigger larger redraws. The panel library schedules updates for frames and ghosting cleanup. Older libraries without `kosurf_eink_next_ms` retain the 100 ms timer.
+
+The history worker batches visits for 150 ms and finishes pending saves on normal exit. Abrupt power loss can discard recent visits. Bookmarks, pins, deletions and clearing history still wait for storage.
+
 ## Cache behavior
 
 WebKit handles HTTP caching and validation. The Rust policy reads available RAM every 30 seconds, switches to the low-memory cache model at 96 MiB or below, and restores the regular model at 160 MiB or above. Below 48 MiB of free space in the profile, it requests an asynchronous HTTP disk-cache clear at most once per hour per process. Cookies and website storage are excluded. This does not make arbitrary pages available offline.

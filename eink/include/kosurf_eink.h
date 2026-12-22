@@ -37,9 +37,13 @@ void kosurf_eink_damage(int x, int y, int width, int height,
  * up afterwards. */
 void kosurf_eink_interaction(int active, long long now_ms);
 
-/* Called periodically (about every 100 ms) so the library can flush merged
- * updates and run deferred clean-ups without its own thread. */
+/* Flushes merged updates and runs deferred clean-ups. Hosts may call
+ * periodically or schedule a one-shot timer with kosurf_eink_next_ms. */
 void kosurf_eink_tick(long long now_ms);
+
+/* Optional ABI 1 symbol. Returns milliseconds until the next tick is due,
+ * 0 when due now or -1 when idle or closed. Requery after each policy call. */
+int kosurf_eink_next_ms(long long now_ms);
 
 /* Requests a clean refresh. full = 1 flashes the whole panel black and
  * white, full = 0 cleans the most recently changed area. */

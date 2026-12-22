@@ -5,7 +5,9 @@ use std::io::{self, BufRead, BufReader, BufWriter, Write};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::{Arc, Condvar, Mutex};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const HISTORY_LIMIT: usize = 200;
 const URL_LIMIT: usize = 8192;
@@ -27,6 +29,109 @@ pub struct Places {
     pub history: Vec<Entry>,
     dir: PathBuf,
     writable: bool,
+    writer: Option<HistoryWriter>,
+}
+
+struct Snapshot {
+    bookmarks: Vec<Entry>,
+    history: Vec<Entry>,
+}
+
+#[derive(Default)]
+struct WriteState {
+    pending: Option<Snapshot>,
+    writing: bool,
+    draining: bool,
+    stop: bool,
+    failed: bool,
+}
+
+struct HistoryWriter {
+    shared: Arc<(Mutex<WriteState>, Condvar)>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl HistoryWriter {
+    fn start(dir: PathBuf) -> io::Result<Self> {
+        let shared = Arc::new((Mutex::new(WriteState::default()), Condvar::new()));
+        let runner = Arc::clone(&shared);
+        let thread = thread::Builder::new()
+            .name("kosurf-history".into())
+            .spawn(move || Self::run(&dir, &runner))?;
+        Ok(Self {
+            shared,
+            thread: Some(thread),
+        })
+    }
+
+    fn run(dir: &Path, (lock, ready): &(Mutex<WriteState>, Condvar)) {
+        let mut state = lock.lock().unwrap();
+        loop {
+            state = ready
+                .wait_while(state, |state| state.pending.is_none() && !state.stop)
+                .unwrap();
+            if state.stop {
+                break;
+            }
+            // Briefly batch redirects and title updates. The pending slot keeps
+            // just one snapshot, even when I/O is slower than incoming visits.
+            state = ready
+                .wait_timeout_while(state, Duration::from_millis(150), |state| !state.draining)
+                .unwrap()
+                .0;
+            let snapshot = state.pending.take().unwrap();
+            state.writing = true;
+            drop(state);
+
+            let result = write_entries(dir, &snapshot.bookmarks, &snapshot.history);
+
+            state = lock.lock().unwrap();
+            state.failed = result.is_err();
+            state.writing = false;
+            ready.notify_all();
+        }
+    }
+
+    fn queue(&self, snapshot: Snapshot) {
+        let (lock, ready) = &*self.shared;
+        lock.lock().unwrap().pending = Some(snapshot);
+        ready.notify_one();
+    }
+
+    fn drain(&self) -> bool {
+        let (lock, ready) = &*self.shared;
+        let mut state = lock.lock().unwrap();
+        state.draining = true;
+        ready.notify_all();
+        state = ready
+            .wait_while(state, |state| state.writing || state.pending.is_some())
+            .unwrap();
+        state.draining = false;
+        !state.failed
+    }
+
+    fn mark_saved(&self) {
+        self.shared.0.lock().unwrap().failed = false;
+    }
+}
+
+impl Drop for HistoryWriter {
+    fn drop(&mut self) {
+        let (lock, ready) = &*self.shared;
+        lock.lock().unwrap().stop = true;
+        ready.notify_all();
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+impl Drop for Places {
+    fn drop(&mut self) {
+        if self.writer.is_some() {
+            let _ = self.flush();
+        }
+    }
 }
 
 impl Places {
@@ -47,6 +152,7 @@ impl Places {
             history,
             dir: dir.to_owned(),
             writable,
+            writer: None,
         }
     }
 
@@ -63,7 +169,40 @@ impl Places {
         }
         history.insert(0, entry);
         history.truncate(HISTORY_LIMIT);
-        self.replace(self.bookmarks.clone(), history)
+        if !self.writable {
+            return false;
+        }
+        if self.writer.is_none() {
+            self.writer = HistoryWriter::start(self.dir.clone()).ok();
+        }
+        if let Some(writer) = &self.writer {
+            writer.queue(Snapshot {
+                bookmarks: self.bookmarks.clone(),
+                history: history.clone(),
+            });
+            self.history = history;
+            true
+        } else {
+            // Fall back to synchronous persistence if a worker cannot start.
+            self.replace(self.bookmarks.clone(), history)
+        }
+    }
+
+    /// Wait for the latest accepted visit, retrying failed writes.
+    pub fn flush(&mut self) -> bool {
+        if !self.writable {
+            return false;
+        }
+        let Some(writer) = &self.writer else {
+            return true;
+        };
+        if !writer.drain() {
+            if write_entries(&self.dir, &self.bookmarks, &self.history).is_err() {
+                return false;
+            }
+            writer.mark_saved();
+        }
+        true
     }
 
     pub fn toggle(&mut self, url: &str, title: &str) -> bool {
@@ -108,8 +247,19 @@ impl Places {
     }
 
     fn replace(&mut self, bookmarks: Vec<Entry>, history: Vec<Entry>) -> bool {
-        if !self.writable || write_entries(&self.dir, &bookmarks, &history).is_err() {
+        if !self.writable {
             return false;
+        }
+        if let Some(writer) = &self.writer {
+            // The synchronous snapshot supersedes every earlier history write,
+            // including one that failed.
+            writer.drain();
+        }
+        if write_entries(&self.dir, &bookmarks, &history).is_err() {
+            return false;
+        }
+        if let Some(writer) = &self.writer {
+            writer.mark_saved();
         }
         self.bookmarks = bookmarks;
         self.history = history;
@@ -367,6 +517,7 @@ mod tests {
         assert!(places.visit(saved, "Café"));
         assert!(places.visit("https://example.org/", "Other"));
         assert!(places.visit(saved, ""));
+        assert!(places.flush());
         let mut places = Places::open(&profile.0);
         assert!(places.saved(saved));
         assert_eq!(places.bookmarks[0].title, "CaféTea");
@@ -392,6 +543,7 @@ mod tests {
         let url = "https://example.com/new";
         assert!(places.toggle(url, ""));
         assert!(places.visit(url, ""));
+        assert!(places.flush());
         let places = Places::open(&profile.0);
         assert_eq!(places.history.len(), HISTORY_LIMIT);
         assert_eq!(places.history[0].url, url);
@@ -418,10 +570,69 @@ mod tests {
     }
 
     #[test]
+    fn drop_drains_coalesced_visits_and_preserves_ordered_bookmark_updates() {
+        let profile = Profile::new();
+        let mut places = Places::open(&profile.0);
+        assert!(places.toggle("https://example.org/", "Bookmark"));
+        for i in 0..HISTORY_LIMIT {
+            assert!(places.visit(&format!("https://example.com/{i}"), "Before clear"));
+        }
+        assert!(places.toggle_pin(0));
+        assert!(places.remove(true, 0));
+        assert_eq!(Places::open(&profile.0).history.len(), HISTORY_LIMIT - 1);
+        assert!(places.clear_history());
+        assert!(places.visit("https://example.com/after", "After clear"));
+        drop(places);
+
+        let places = Places::open(&profile.0);
+        assert!(places.bookmarks[0].pinned);
+        assert_eq!(places.history.len(), 1);
+        assert_eq!(places.history[0].url, "https://example.com/after");
+    }
+
+    #[test]
+    fn flush_reports_failure_and_retries_latest_snapshot() {
+        let profile = Profile::new();
+        let mut places = Places::open(&profile.0);
+        let file = profile.0.join(FILE_NAME);
+        fs::create_dir_all(&file).unwrap();
+        assert!(places.visit("https://example.com/", "Queued"));
+        assert!(!places.flush());
+        fs::remove_dir(&file).unwrap();
+        assert!(places.flush());
+        assert_eq!(Places::open(&profile.0).history[0].title, "Queued");
+    }
+
+    #[test]
+    #[ignore = "local filesystem timing harness"]
+    fn measures_async_visits_against_per_visit_sync() {
+        use std::time::Instant;
+
+        let run = |sync| {
+            let profile = Profile::new();
+            let mut places = Places::open(&profile.0);
+            let start = Instant::now();
+            for i in 0..HISTORY_LIMIT {
+                assert!(places.visit(&format!("https://example.com/{i}"), "Example"));
+                if sync {
+                    assert!(places.flush());
+                }
+            }
+            let submit = start.elapsed();
+            assert!(places.flush());
+            (submit, start.elapsed())
+        };
+        let (submit, finish) = run(false);
+        let (sync, _) = run(true);
+        eprintln!("200 visits: async submission {submit:?}, with final flush {finish:?}; flush each visit {sync:?}");
+    }
+
+    #[test]
     fn write_failure_does_not_change_memory() {
         let profile = Profile::new();
         let mut places = Places::open(&profile.0);
         assert!(places.visit("https://example.com/", ""));
+        assert!(places.flush());
         fs::remove_file(profile.0.join(FILE_NAME)).unwrap();
         fs::create_dir(profile.0.join(FILE_NAME)).unwrap();
         assert!(!places.clear_history());

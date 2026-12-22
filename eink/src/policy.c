@@ -5,6 +5,7 @@
  */
 #include "policy.h"
 
+#include <limits.h>
 #include <string.h>
 
 static const ke_rect kEmpty = {0, 0, 0, 0};
@@ -162,21 +163,56 @@ void ke_policy_interaction(ke_policy* p, int active, long long now_ms) {
   }
 }
 
+static long long later(long long a, long long b) {
+  return a > b ? a : b;
+}
+
+static int earlier_delay(int current, long long remaining) {
+  int delay = remaining <= 0 ? 0 : remaining > INT_MAX ? INT_MAX : (int)remaining;
+  return current < 0 || delay < current ? delay : current;
+}
+
+static int flash_delay(const ke_policy* p, long long now_ms) {
+  if (p->config.flash_percent <= 0 || p->interacting)
+    return -1;
+
+  const long long cooldown = 1800 - (now_ms - p->last_flash_ms);
+  int delay = -1;
+  if (p->flash_pending)
+    delay = earlier_delay(delay, later(cooldown, p->config.settle_ms -
+                                         (now_ms - p->last_large_ms)));
+  if (p->config.full_every > 0 && p->since_full >= p->config.full_every)
+    delay = earlier_delay(delay, later(cooldown, 1400 -
+                                         (now_ms - p->last_damage_ms)));
+  return delay;
+}
+
+int ke_policy_next_ms(const ke_policy* p, long long now_ms) {
+  int delay = flash_delay(p, now_ms);
+  const long long quiet = now_ms - p->last_damage_ms;
+
+  if (!ke_rect_empty(p->pending)) {
+    const long long frame = p->config.frame_ms - (now_ms - p->last_emit_ms);
+    delay = earlier_delay(delay, p->in_burst ? frame : 0);
+  } else if (!p->interacting && p->in_burst) {
+    /* End the burst so a later isolated change can use quality mode. */
+    delay = earlier_delay(delay, p->config.burst_gap_ms - quiet);
+  }
+
+  if (!p->flash_pending && !p->interacting && !p->in_burst &&
+      !ke_rect_empty(p->ghosted))
+    delay = earlier_delay(delay, p->config.settle_ms - quiet);
+  return delay;
+}
+
 void ke_policy_tick(ke_policy* p, long long now_ms) {
   const long long quiet = now_ms - p->last_damage_ms;
 
   /* The framebuffer already contains the latest pixels. A full update
    * includes any queued partial, so don't submit both in the same tick. */
-  if (p->config.flash_percent > 0 && !p->interacting &&
-      now_ms - p->last_flash_ms >= 1800) {
-    int page_ready = p->flash_pending &&
-                     now_ms - p->last_large_ms >= p->config.settle_ms;
-    int periodic = p->config.full_every > 0 &&
-                   p->since_full >= p->config.full_every && quiet >= 1400;
-    if (page_ready || periodic) {
-      ke_policy_clean(p, 1, now_ms);
-      return;
-    }
+  if (flash_delay(p, now_ms) == 0) {
+    ke_policy_clean(p, 1, now_ms);
+    return;
   }
   if (!ke_rect_empty(p->pending)) {
     if (!p->in_burst) {

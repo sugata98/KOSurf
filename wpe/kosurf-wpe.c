@@ -124,6 +124,7 @@ static struct {
   void (*damage)(int, int, int, int, long long);
   void (*interaction)(int, long long);
   void (*tick)(long long);
+  int (*next_ms)(long long);
   void (*clean)(int);
   void (*close)(void);
 } ek;
@@ -133,11 +134,14 @@ static long long now_ms(void) { return g_get_monotonic_time() / 1000; }
 static inline uint32_t *px_at(int x, int y) { return canvas + (size_t)y * LW + x; }
 
 // Copies a canvas rectangle to the panel and reports it to the E Ink library.
+static void schedule_refresh(void);
 static void present(int x, int y, int w, int h) {
   PanelDamage rect = {x, y, w, h}, damage;
   if (kosurf_panel_present(canvas, (uint32_t *)fb, (size_t)fb_stride / 4,
-                           PW, PH, rotation, rect, &damage) && ek.damage)
+                           PW, PH, rotation, rect, &damage) && ek.damage) {
     ek.damage(damage.x, damage.y, damage.w, damage.h, now_ms());
+    schedule_refresh();
+  }
 }
 
 static inline void put(int x, int y, int g) {
@@ -230,7 +234,7 @@ static void remember_library(const char *uri) {
 
 static gboolean finish_switch(gpointer data) {
   (void)data;
-  webkit_web_view_stop_loading(view);
+  if (view) webkit_web_view_stop_loading(view);
   g_main_loop_quit(loop);
   return G_SOURCE_REMOVE;
 }
@@ -279,7 +283,8 @@ typedef struct Controls Controls;
 typedef void (*Paint)(int,int,int,int,int,int,int,const char *);
 extern Controls *ks_controls_new(void);
 extern void ks_controls_drop(Controls *);
-extern void ks_toolbar(Controls *,uint32_t *,int,int,Paint,int,int,const char *,const char *,const char *);
+extern void ks_invalidate(Controls *);
+extern int ks_toolbar(Controls *,uint32_t *,int,int,Paint,int,int,const char *,const char *,const char *);
 extern int ks_tap(Controls *,int,int,int,int);
 extern const char *ks_address(Controls *);
 extern void ks_error(Controls *);
@@ -360,6 +365,9 @@ static void send_key(uint32_t sym) {
   wpe_view_backend_dispatch_keyboard_event(vb, &e);
 }
 
+static gboolean home_origin;
+static void navigate(const char *uri);
+
 static void go_to(const char *in) {
   char uri[8200];
   if (strstr(in, "://") || !strncmp(in, "about:", 6))
@@ -371,22 +379,26 @@ static void go_to(const char *in) {
     snprintf(uri, sizeof uri, "https://duckduckgo.com/html/?q=%s", q);
     g_free(q);
   }
-  if (!switch_browser(uri) && (!artifact_mode || is_artifact_url(uri)))
-    webkit_web_view_load_uri(view, uri);
+  navigate(uri);
 }
 
 static void go_back(void) {
+  if (!view) return;
   WebKitBackForwardList *history = webkit_web_view_get_back_forward_list(view);
   WebKitBackForwardListItem *back = webkit_back_forward_list_get_back_item(history);
   if (back) {
     if (!switch_browser(webkit_back_forward_list_item_get_uri(back)))
       webkit_web_view_go_back(view);
+  } else if (home_origin && !native_home) {
+    home_origin = FALSE;
+    webkit_web_view_load_uri(view, start_page);
   } else if (artifact_requested) {
     switch_browser(artifact_return ? artifact_return : start_page);
   }
 }
 
 static void go_forward(void) {
+  if (!view) return;
   WebKitBackForwardList *history = webkit_web_view_get_back_forward_list(view);
   WebKitBackForwardListItem *next = webkit_back_forward_list_get_forward_item(history);
   if (next && !switch_browser(webkit_back_forward_list_item_get_uri(next)))
@@ -597,7 +609,8 @@ static void touch_down(int x, int y) {
   tap_x = x; tap_y = y; dragged = 0;
   input_feedback();
   if (ek.interaction) ek.interaction(1, now_ms());
-  if (!profile_ready && !selftest) { target = T_NONE; return; }
+  schedule_refresh();
+  if (!profile_ready && !native_home && !selftest) { target = T_NONE; return; }
   if (menu_open || y < ui_h) {
     target = T_UI;
 
@@ -626,6 +639,7 @@ static void set_fullscreen(int on);
 static void touch_up(int x, int y) {
   input_feedback();
   if (ek.interaction) ek.interaction(0, now_ms());
+  schedule_refresh();
   if (target == T_HOME && native_home) {
     if (abs(y - tap_y) > 90) home_event(0, 0, y < tap_y ? 1 : -1);
     else if (!dragged && abs(x - tap_x) <= 24 && abs(y - tap_y) <= 24) {
@@ -754,12 +768,33 @@ static void open_input(void) {
 
 // ---------------------------------------------------------------- setup
 
+static guint refresh_timer;
+static long long refresh_due;
+
 static gboolean tick(gpointer d) {
+  refresh_timer = 0;
   (void)d;
   // Asleep, the panel must be left alone: a refresh still running when the
   // Kobo suspends makes its display controller refuse to sleep.
   if (ek.tick && !asleep) ek.tick(now_ms());
-  return G_SOURCE_CONTINUE;
+  schedule_refresh();
+  return G_SOURCE_REMOVE;
+}
+
+// Older panel libraries require polling. Newer ones can sleep until damage,
+// the next frame deadline or the final ghosting cleanup.
+static void schedule_refresh(void) {
+  long long now = now_ms();
+  int delay = asleep || !ek.tick ? -1 : ek.next_ms ? ek.next_ms(now) : 100;
+  if (refresh_timer) {
+    if (delay >= 0 && refresh_due <= now + delay) return;
+    g_source_remove(refresh_timer);
+    refresh_timer = 0;
+  }
+  if (delay >= 0) {
+    refresh_due = now + delay;
+    refresh_timer = g_timeout_add(MAX(1, delay), tick, NULL);
+  }
 }
 
 // The canvas and both views' buffers, sized for the current rotation.
@@ -770,6 +805,7 @@ static void alloc_canvas(void) {
   if (canvas && canvas != (uint32_t *)fb) free(canvas);
   canvas = rotation || fb_stride != PW * 4 ? calloc((size_t)LW * LH, 4) : (uint32_t *)fb;
   free(pagebuf);
+  if (controls) ks_invalidate(controls);
   free(uibuf);
   pagebuf = malloc((size_t)LW * LH * 4);
   memset(pagebuf, 0xff, (size_t)LW * LH * 4);
@@ -806,6 +842,7 @@ static void open_screen(void) {
     ek.open = dlsym(lib, "kosurf_eink_open");
     ek.damage = dlsym(lib, "kosurf_eink_damage");
     ek.interaction = dlsym(lib, "kosurf_eink_interaction");
+    ek.next_ms = dlsym(lib, "kosurf_eink_next_ms");
     ek.tick = dlsym(lib, "kosurf_eink_tick");
     ek.clean = dlsym(lib, "kosurf_eink_clean");
     ek.close = dlsym(lib, "kosurf_eink_close");
@@ -1110,31 +1147,33 @@ static void apply_article(int on) {
 }
 
 static void ui_update(void) {
-  if (!view || !controls || !ui_h) return;
+  if ((!view && !native_home) || !controls || !ui_h) return;
   const char *uri = native_home ? NULL : webkit_web_view_get_uri(view);
   const char *title = native_home ? "KOSurf" : page_stopped ? "Page stopped. Tap Reload." : webkit_web_view_get_title(view);
-  int flags = (webkit_web_view_can_go_back(view) || artifact_requested ? 1:0)
-            | (webkit_web_view_can_go_forward(view) ? 2:0)
+  int flags = ((view && webkit_web_view_can_go_back(view)) || (home_origin && !native_home) || artifact_requested ? 1:0)
+            | (view && webkit_web_view_can_go_forward(view) ? 2:0)
             | (loading ? 4:0)
             | (article_script && article_applies(uri) ? (article_on ? 24:8):0)
             | (browser && ks_place(browser,3,uri,NULL) ? (ks_place(browser,0,uri,NULL) ? 96:32):0);
   uint32_t *saved = canvas;
   canvas = uibuf;
-  ks_toolbar(controls,uibuf,LW,LH,paint_label,
+  int rows = ks_toolbar(controls,uibuf,LW,LH,paint_label,
              picker_open ? 2 : editing ? 3 : menu_open,flags,uri,title,orientation_mode);
   canvas = saved;
   static int drawn;
   if (!drawn++) printf("%lld toolbar first frame\n",now_ms());
-  compose(0,ui_h);
+  if (rows < 0) compose(235,415);
+  else if (rows) compose(0,MIN(ui_h,rows));
 }
 
 static void relayout(void) {
+  int old_top = page_top, old_height = view_h;
   page_top = fullscreen ? 0 : BAR;
   view_h = LH - page_top - (kb_visible ? KB_H : 0);
   ui_h = menu_open ? LH : fullscreen ? 0 : BAR;
-  wpe_view_backend_dispatch_set_size(vb, LW / SCALE, view_h / SCALE);
+  if (vb) wpe_view_backend_dispatch_set_size(vb, LW / SCALE, view_h / SCALE);
 
-  if (native_home) draw_home();
+  if (native_home && (old_top != page_top || old_height != view_h)) draw_home();
 }
 
 static void picker_bounds(void) {
@@ -1150,6 +1189,7 @@ static void set_menu(int open, int picker) {
   pick_x0 = pick_y0 = pick_x1 = pick_y1 = 0;
   if (picker) picker_bounds();
   // Clear below the bar until the menu draws: the page shows meanwhile.
+  if (open) ks_invalidate(controls);
   if (open) memset(uibuf + (size_t)BAR * LW, 0, (size_t)(LH - BAR) * LW * 4);
   relayout();
   ui_update();
@@ -1164,6 +1204,7 @@ void set_fullscreen(int on) {
   // Full screen is for reading; it never hides a keyboard in use.
   if (on && kb_visible) show_keyboard(0);
   if (fullscreen == on) return;
+  ks_invalidate(controls);
   fullscreen = on;
   menu_open = picker_open = 0;
   relayout();
@@ -1177,6 +1218,7 @@ static void set_rotation(int r) {
   rotation = r;
   if (kb_visible) { kb_visible = 0; cancel_focus(); }
   alloc_canvas();
+  view_h = 0;  // Force a Home redraw even after a 180 degree turn.
   relayout();
   if (picker_open) picker_bounds();
   fill(0, 0, LW, LH, 255);
@@ -1254,7 +1296,7 @@ static void home_event(int x, int y, int turn) {
   switch (ks_event(browser, x, y, turn)) {
     case 1: {
       const char *dest = ks_destination(browser);
-      if (dest && !switch_browser(dest)) webkit_web_view_load_uri(view, dest);
+      if (dest) navigate(dest);
       return;
     }
     case 2:
@@ -1283,7 +1325,7 @@ static void schedule_visit(void) {
 }
 
 static void ui_command(const char *command, const char *argument) {
-  if (browser && !strcmp(command, "bookmark")) {
+  if (view && !native_home && browser && !strcmp(command, "bookmark")) {
     int ok = ks_place(browser, 2, webkit_web_view_get_uri(view), webkit_web_view_get_title(view));
     if (!ok) ks_error(controls);
     ui_update();
@@ -1301,9 +1343,10 @@ static void ui_command(const char *command, const char *argument) {
   } else if (!strcmp(command, "reload")) {
     g_clear_pointer(&retry_uri, g_free);
     page_stopped = 0;
-    webkit_web_view_reload(view);
+    if (native_home) show_home();
+    else webkit_web_view_reload(view);
   } else if (!strcmp(command, "stop")) {
-    webkit_web_view_stop_loading(view);
+    if (view) webkit_web_view_stop_loading(view);
   } else if (!strcmp(command, "go")) {
     if (*argument) go_to(argument);
   } else if (!strcmp(command, "library")) {
@@ -1318,7 +1361,7 @@ static void ui_command(const char *command, const char *argument) {
       save_setting("orientation", mode);
       set_rotation(choose_rotation());
     }
-  } else if (!strcmp(command, "article")) {
+  } else if (view && !strcmp(command, "article")) {
     article_on = !strcmp(argument, "on");
     save_setting("article", article_on ? "on" : "off");
     apply_article(article_on);
@@ -1454,6 +1497,8 @@ static gboolean on_sleep(gpointer d) {
   (void)d;
   if (asleep || !canvas) return G_SOURCE_CONTINUE;
   asleep = 1;
+  if (ek.interaction) ek.interaction(0, now_ms());
+  schedule_refresh();
   target = T_NONE;
   fill(0, 0, LW, LH, 255);
   int cy = LH / 2;
@@ -1474,6 +1519,7 @@ static gboolean on_wake(gpointer d) {
   compose(0, LH);
   if (kb_visible && !menu_open) draw_keyboard();
   if (ek.clean) ek.clean(1);
+  schedule_refresh();
   printf("awake\n");
   fflush(stdout);
   return G_SOURCE_CONTINUE;
@@ -1808,6 +1854,7 @@ static const char *first_address;
 static gboolean first_direct;
 
 static void start_browsing(void) {
+  if (switching) return;
   profile_ready = TRUE;
   if (first_direct) webkit_web_view_load_uri(view, first_address);
   else if (first_address && *first_address) go_to(first_address);
@@ -1852,6 +1899,88 @@ static void forget_artifact_cookies(WebKitWebsiteDataManager *m) {
 
 // ---------------------------------------------------------------- main
 
+static WebKitNetworkSession *session;
+static char *pending_url;
+
+static gboolean init_engine(const char *address) {
+  if (!wpe_loader_init("libWPEBackend-fdo-1.0.so.1") || !wpe_fdo_initialize_shm()) {
+    fprintf(stderr, "WPE backend failed\n");
+    return FALSE;
+  }
+  exportable = wpe_view_backend_exportable_fdo_create(&client, NULL, LW / SCALE, view_h / SCALE);
+  vb = wpe_view_backend_exportable_fdo_get_view_backend(exportable);
+  WebKitSettings *s = webkit_settings_new();
+  webkit_settings_set_enable_smooth_scrolling(s, FALSE);
+  webkit_settings_set_enable_page_cache(s, FALSE);
+  webkit_settings_set_enable_write_console_messages_to_stdout(s, selftest);
+  g_autoptr(WebKitUserContentManager) content = webkit_user_content_manager_new();
+  session = open_session();
+  artifact_requested = !selftest && is_artifact_url(address);
+  if (artifact_requested) {
+    artifact_mode = install_artifact_filter(content, s);
+    fprintf(stderr, "artifact compatibility %s\n", artifact_mode ? "enabled" : "unavailable");
+    if (artifact_mode) {
+      retry_uri = g_strdup(address);
+      webkit_cookie_manager_set_accept_policy(webkit_network_session_get_cookie_manager(session),
+                                              WEBKIT_COOKIE_POLICY_ACCEPT_ALWAYS);
+    }
+  }
+  WebKitWebContext *context = open_context();
+  if (!selftest) {
+    browser_cache_start(context, session, home);
+  }
+  view = WEBKIT_WEB_VIEW(g_object_new(WEBKIT_TYPE_WEB_VIEW,
+      "backend", webkit_web_view_backend_new(vb, NULL, NULL), "settings", s,
+      "network-session", session, "web-context", context,
+      "user-content-manager", content, NULL));
+  wpe_view_backend_dispatch_set_device_scale_factor(vb, SCALE);
+  wpe_view_backend_add_activity_state(vb, wpe_view_activity_state_visible |
+      wpe_view_activity_state_focused | wpe_view_activity_state_in_window);
+  g_signal_connect(view, "load-changed", G_CALLBACK(on_load), NULL);
+  g_signal_connect(view, "load-failed", G_CALLBACK(on_load_failed), NULL);
+  g_signal_connect(view, "create", G_CALLBACK(on_create), NULL);
+  g_signal_connect(view, "web-process-terminated", G_CALLBACK(on_crash), NULL);
+  g_signal_connect(view, "notify::uri", G_CALLBACK(on_uri), NULL);
+  g_signal_connect(view, "notify::title", G_CALLBACK(on_title), NULL);
+  page_content = content;
+  open_article_channel(content);
+  install_article_script();
+
+  if (artifact_mode)
+    g_signal_connect(view, "resource-load-started", G_CALLBACK(artifact_resource_started), NULL);
+
+  return TRUE;
+}
+
+// Paint Home first, then use idle time to warm the local start entry. Never
+// prefetch a bookmark. A tap during cookie cleanup replaces that entry.
+static gboolean warm_engine(gpointer unused) {
+  (void)unused;
+  if (view || asleep || switching) return G_SOURCE_REMOVE;
+  profile_ready = FALSE;
+  if (!init_engine(start_page)) {
+    g_main_loop_quit(loop);
+    return G_SOURCE_REMOVE;
+  }
+  forget_artifact_cookies(webkit_network_session_get_website_data_manager(session));
+  return G_SOURCE_REMOVE;
+}
+
+static void navigate(const char *uri) {
+  if (switch_browser(uri) || (artifact_mode && !is_artifact_url(uri))) return;
+  if (view && profile_ready) {
+    webkit_web_view_load_uri(view, uri);
+    return;
+  }
+  // Keep the first destination alive through asynchronous cookie cleanup.
+  g_free(pending_url);
+  pending_url = g_strdup(uri);
+  home_origin = TRUE;
+  first_direct = TRUE;
+  first_address = pending_url;
+  if (!view) warm_engine(NULL);
+}
+
 int main(int argc, char **argv) {
   int bench = argc > 1 && !strcmp(argv[1], "--bench");
   int uitest = argc > 1 && !strcmp(argv[1], "--ui-test");
@@ -1894,62 +2023,21 @@ int main(int argc, char **argv) {
     if (ek.clean) ek.clean(1);
   }
 
-  if (!wpe_loader_init("libWPEBackend-fdo-1.0.so.1") || !wpe_fdo_initialize_shm()) {
-    fprintf(stderr, "WPE backend failed\n");
-    return 4;
-  }
-  exportable = wpe_view_backend_exportable_fdo_create(&client, NULL, LW / SCALE, view_h / SCALE);
-  vb = wpe_view_backend_exportable_fdo_get_view_backend(exportable);
-  WebKitSettings *s = webkit_settings_new();
-  webkit_settings_set_enable_smooth_scrolling(s, FALSE);
-  webkit_settings_set_enable_page_cache(s, FALSE);
-  webkit_settings_set_enable_write_console_messages_to_stdout(s, selftest);
-  g_autoptr(WebKitUserContentManager) content = webkit_user_content_manager_new();
-  g_autoptr(WebKitNetworkSession) session = open_session();
-  artifact_requested = !selftest && is_artifact_url(address);
-  if (artifact_requested) {
-    artifact_mode = install_artifact_filter(content, s);
-    fprintf(stderr, "artifact compatibility %s\n", artifact_mode ? "enabled" : "unavailable");
-    if (artifact_mode) {
-      retry_uri = g_strdup(address);
-      webkit_cookie_manager_set_accept_policy(webkit_network_session_get_cookie_manager(session),
-                                              WEBKIT_COOKIE_POLICY_ACCEPT_ALWAYS);
-    }
-  }
-  WebKitWebContext *context = open_context();
-  if (!selftest && !bench && !uitest) {
-    browser = ks_open(home);
-    browser_cache_start(context, session, home);
-  }
-  view = WEBKIT_WEB_VIEW(g_object_new(WEBKIT_TYPE_WEB_VIEW,
-      "backend", webkit_web_view_backend_new(vb, NULL, NULL), "settings", s,
-      "network-session", session, "web-context", context,
-      "user-content-manager", content, NULL));
-  wpe_view_backend_dispatch_set_device_scale_factor(vb, SCALE);
-  wpe_view_backend_add_activity_state(vb, wpe_view_activity_state_visible |
-      wpe_view_activity_state_focused | wpe_view_activity_state_in_window);
-  g_signal_connect(view, "load-changed", G_CALLBACK(on_load), NULL);
-  g_signal_connect(view, "load-failed", G_CALLBACK(on_load_failed), NULL);
-  g_signal_connect(view, "create", G_CALLBACK(on_create), NULL);
-  g_signal_connect(view, "web-process-terminated", G_CALLBACK(on_crash), NULL);
-  g_signal_connect(view, "notify::uri", G_CALLBACK(on_uri), NULL);
-  g_signal_connect(view, "notify::title", G_CALLBACK(on_title), NULL);
-  page_content = content;
-  open_article_channel(content);
-  install_article_script();
-
+  gboolean lazy = !selftest && (!address || !*address || !strcmp(address, start_page));
+  if (!selftest) browser = ks_open(home);
+  if (lazy) {
+    native_home = 1;
+    profile_ready = TRUE;
+  } else if (!init_engine(address)) return 4;
   controls = ks_controls_new();
   if (!bench) ui_update();
-  if (artifact_mode)
-    g_signal_connect(view, "resource-load-started", G_CALLBACK(artifact_resource_started), NULL);
-
   loop = g_main_loop_new(NULL, FALSE);
   g_unix_signal_add(SIGTERM, on_signal, NULL);
   g_unix_signal_add(SIGINT, on_signal, NULL);
   // JavaScriptCore reserves SIGUSR1 for thread suspension.
   g_unix_signal_add(SIGWINCH, on_sleep, NULL);
   g_unix_signal_add(SIGUSR2, on_wake, NULL);
-  g_timeout_add(100, tick, NULL);
+  schedule_refresh();
 
   if (bench) {
     g_signal_connect(view, "notify::title", G_CALLBACK(on_bench_title), NULL);
@@ -1964,11 +2052,16 @@ int main(int argc, char **argv) {
   } else {
     open_input();
     if (touch_fd < 0) { fprintf(stderr, "no touch screen\n"); return 6; }
-    if (!address || !*address || !strcmp(address, start_page)) show_home();
-    first_address = address;
-    first_direct = artifact_requested || resumed;
-    if (artifact_mode) start_browsing();
-    else forget_artifact_cookies(webkit_network_session_get_website_data_manager(session));
+    if (lazy) {
+      remember_library(start_page);
+      show_home();
+      if (!getenv("KOSURF_LAZY_WEBKIT")) g_idle_add(warm_engine, NULL);
+    } else {
+      first_address = address;
+      first_direct = artifact_requested || resumed;
+      if (artifact_mode) start_browsing();
+      else forget_artifact_cookies(webkit_network_session_get_website_data_manager(session));
+    }
   }
   g_main_loop_run(loop);
   if (artifact_mode)
@@ -1977,6 +2070,8 @@ int main(int argc, char **argv) {
   if (visit_timer) { g_source_remove(visit_timer); remember_visit(NULL); }
   ks_controls_drop(controls);
   controls = NULL;
+  g_clear_object(&session);
+  g_free(pending_url);
   ks_close(browser);
   browser = NULL;
   if (switching) {

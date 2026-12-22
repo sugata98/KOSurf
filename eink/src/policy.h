@@ -89,6 +89,8 @@ void ke_policy_init(ke_policy* p, int panel_w, int panel_h,
 void ke_policy_damage(ke_policy* p, ke_rect rect, long long now_ms);
 void ke_policy_interaction(ke_policy* p, int active, long long now_ms);
 void ke_policy_tick(ke_policy* p, long long now_ms);
+/* Milliseconds until the next tick is due. Returns -1 when idle. */
+int ke_policy_next_ms(const ke_policy* p, long long now_ms);
 /* full = 1: flash the whole panel. full = 0: clean the last shown area. */
 void ke_policy_clean(ke_policy* p, int full, long long now_ms);
 
