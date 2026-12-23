@@ -2,9 +2,9 @@
 
 A browser for reading interactive articles on Kobo. Open a website, pin a bookmark to Home or turn the reader sideways for a wider diagram. KOSurf runs on the device and launches from KOReader.
 
-## [⬇ Download KOSurf WebKit for Kobo Libra Colour · 149 MiB ZIP](https://github.com/sugata98/KOSurf/releases/download/webkit-v0.1.0-beta.2/KOSurf-WebKit-0.1.0-beta.2-Libra-Colour.zip)
+## [⬇ Download KOSurf WebKit for Kobo Libra Colour · 154 MiB ZIP](https://github.com/sugata98/KOSurf/releases/download/webkit-v0.1.0-beta.3/KOSurf-WebKit-0.1.0-beta.3-Libra-Colour.zip)
 
-**v0.1.0 Beta 2** · [Installation steps](#install-kosurf-webkit) · [Release notes and known issues](https://github.com/sugata98/KOSurf/releases/tag/webkit-v0.1.0-beta.2) · [SHA-256 checksum](https://github.com/sugata98/KOSurf/releases/download/webkit-v0.1.0-beta.2/SHA256SUMS.txt)
+**v0.1.0 Beta 3** · [Installation steps](#install-kosurf-webkit) · [Release notes and known issues](https://github.com/sugata98/KOSurf/releases/tag/webkit-v0.1.0-beta.3) · [SHA-256 checksum](https://github.com/sugata98/KOSurf/releases/download/webkit-v0.1.0-beta.3/SHA256SUMS.txt)
 
 The ZIP includes the KOReader plugin, WebKit engine and runtime libraries. This beta targets the **Kobo Libra Colour**. Other models are untested.
 
@@ -27,14 +27,14 @@ Captured from the framebuffer of a Kobo Libra Colour with a separate demo profil
 
 ## Install KOSurf WebKit
 
-1. **Check your Kobo.** Install KOReader first. Confirm that `.adds/koreader` exists and that you have at least **1 GiB free** on the reader.
-2. **Connect over USB.** Close KOSurf, exit KOReader, plug in the Kobo and tap **Connect**. If upgrading, back up `.adds/kosurf-webkit` and `.adds/koreader/plugins/kosurf.koplugin` to your computer.
-3. **Extract the [installable ZIP](https://github.com/sugata98/KOSurf/releases/download/webkit-v0.1.0-beta.2/KOSurf-WebKit-0.1.0-beta.2-Libra-Colour.zip) to the top level of the Kobo drive.** Merge the hidden `.adds` folder with the existing one. Overwrite only matching files. **Keep `.adds/kosurf-webkit/data` intact** to preserve logins, bookmarks and history. In Finder, press **Command + Shift + .** to show hidden files.
-4. **Check the folder layout.** These files should be directly under the Kobo drive, without an extra folder named after the ZIP.
-   - `.adds/koreader/plugins/kosurf.koplugin/main.lua`
-   - `.adds/kosurf-webkit/engine.img`
-   - `.adds/kosurf-webkit/kosurf.sh`
-5. **Safely eject and unplug the Kobo.** Start KOReader and choose **Tools → KOSurf → Library**. The first launch creates a 256 MiB profile. Open **Bookmarks → Offline demos** to test without Wi-Fi.
+The download is one KOReader plugin folder with everything inside.
+
+1. **Check your Kobo.** You need KOReader installed and at least **1 GiB free**.
+2. **Connect over USB.** Close KOSurf, exit KOReader, plug in the Kobo and tap **Connect**.
+3. **Unzip the [download](https://github.com/sugata98/KOSurf/releases/download/webkit-v0.1.0-beta.3/KOSurf-WebKit-0.1.0-beta.3-Libra-Colour.zip)** and copy the `kosurf.koplugin` folder into `.adds/koreader/plugins` on the Kobo. The `.adds` folder is hidden. In Finder, press **Command + Shift + .** to show it.
+4. **Safely eject and unplug the Kobo.** Start KOReader and choose **Tools → KOSurf → Library**. The first launch creates a 256 MiB profile. Open **Bookmarks → Offline demos** to test without Wi-Fi.
+
+**Updating:** replace the `kosurf.koplugin` folder with the new one. Your sign-ins, bookmarks and history stay in `.adds/kosurf-webkit/data`. Coming from Beta 1 or Beta 2, you can then free about 500 MB by deleting everything in `.adds/kosurf-webkit` **except the `data` folder**.
 
 **Already using KOSurf Chromium?** Library still opens Chromium’s saved pages when both engines are installed. In **Tools → KOSurf**, enable **Use the WebKit engine**, then choose **Open an address**. Each engine keeps its own profile.
 
@@ -42,7 +42,7 @@ Captured from the framebuffer of a Kobo Libra Colour with a separate demo profil
 
 ## WebKit edition
 
-This branch uses WPE WebKit for web content. Rust draws the toolbar, menus, keyboards and home page. It also handles input decoding, framebuffer updates, saved pages, cache policy, power events and WebKit restarts. Since Beta 2, Rust also covers the compositor, browser host, privilege guard and display policy. It links to WebKit, FreeType and FBInk through their native APIs. Article Mode uses JavaScript in an isolated world.
+This branch uses WPE WebKit for web content. Rust draws the toolbar, menus, keyboards and home page. It also handles input decoding, framebuffer updates, saved pages, cache policy, power events and WebKit restarts. Rust also covers the compositor, browser host, privilege guard and display policy. It links to WebKit, FreeType and FBInk through their native APIs. Article Mode uses JavaScript in an isolated world.
 
 ### Pin a site to Home
 
@@ -50,6 +50,15 @@ This branch uses WPE WebKit for web content. Rust draws the toolbar, menus, keyb
 2. Tap the books icon, open **Bookmarks** and tap **Pin**. Return to **Home** to open it in one tap.
 
 See [native controls and build instructions](docs/NATIVE-HOME.md) and [WebKit artifact compatibility](docs/WEBKIT-ARTIFACTS.md). The source package includes a binary-counting demo. Local builds can use their own preview articles.
+
+### New in Beta 3
+
+- **One-folder install.** The engine now sits inside the plugin folder.
+- **Faster pages.** WebKit is tuned with a recording of real browsing. A React test page takes 3.06 s instead of 3.82 s.
+- **Back from memory.** Recent pages usually reopen without loading again. A local test page takes 0.53 s instead of 0.90 s.
+- **Ad and tracker blocking.** On by default. Turn it off with **⋯ → Block ads and trackers**.
+
+Times were measured on a Kobo Libra Colour.
 
 ### WebKit benchmarks on Kobo Libra Colour
 
