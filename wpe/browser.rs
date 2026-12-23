@@ -378,8 +378,13 @@ unsafe fn string<'a>(s: *const c_char) -> &'a str {
 }
 #[no_mangle]
 pub unsafe extern "C" fn ks_open(path: *const c_char) -> *mut Browser {
+    let mut places = Places::open(Path::new(string(path)));
+    // kosurf.sh sets this when it could not open the saved profile.
+    if std::env::var_os("KOSURF_TEMPORARY").is_some() {
+        places.make_read_only();
+    }
     Box::into_raw(Box::new(Browser {
-        places: Places::open(Path::new(string(path))),
+        places,
         ui: State::default(),
     }))
 }

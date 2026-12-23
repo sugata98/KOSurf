@@ -130,6 +130,7 @@ done
 # image, because the Kobo's storage is FAT and cannot keep files private to
 # one user. Without it the profile lasts one session.
 PROFILE_IMAGE="$DATA/profile.img"
+unset KOSURF_TEMPORARY
 if [ ! -e "$PROFILE_IMAGE" ] && [ -f "$DIR/profile-empty.img.gz" ]; then
   gunzip -c "$DIR/profile-empty.img.gz" >"$PROFILE_IMAGE.new" &&
     mv "$PROFILE_IMAGE.new" "$PROFILE_IMAGE" || rm -f "$PROFILE_IMAGE.new"
@@ -140,6 +141,7 @@ if [ -f "$PROFILE_IMAGE" ] &&
 else
   mount -t tmpfs -o size=64m,mode=700,nosuid,nodev,noexec kosurf-home $R/home/kosurf || exit 125
   echo "profile: this session only" >>"$LOG"
+  export KOSURF_TEMPORARY=1  # so it doesn't claim to save bookmarks
 fi
 chown $ID:$ID $R/home/kosurf && chmod 700 $R/home/kosurf || exit 125
 rm -f $R/home/kosurf/handoff

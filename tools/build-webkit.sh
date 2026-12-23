@@ -18,9 +18,11 @@
 #
 # Tuning it with a recording of real browsing takes two builds:
 #     tools/build-webkit.sh record
-#   gives wpewebkit-kobo-record.tar.gz. Browse with that engine on the Kobo
-#   with LLVM_PROFILE_FILE=DIR/%c%m.profraw set, merge the files with
-#   llvm-profdata from the same LLVM version, and build again:
+#   gives wpewebkit-kobo-record.tar.gz. Make an engine root with it, and run
+#   a WPE browser from that root on 32-bit Arm Linux, started directly with
+#   LLVM_PROFILE_FILE=DIR/%c%m.profraw set. (Not with kosurf-wpe-guard, which
+#   clears that setting.) Browse, merge the files with llvm-profdata from the
+#   same LLVM version, and build again:
 #     tools/build-webkit.sh kobo.profdata
 set -eux
 S=/srv/sid
@@ -51,7 +53,9 @@ DEBIAN_FRONTEND=noninteractive apt-get -y -q --no-install-recommends install \
   libglib2.0-dev-bin pkgconf
 # 1. The armhf sysroot: headers and libraries, unpacked (not installed).
 R=/sysroot
-if [ ! -f $R/usr/include/stdio.h ]; then
+RT=$(clang -print-resource-dir)/lib/linux
+# A sysroot from an earlier version of this script lacks the profile runtime.
+if [ ! -f $R/usr/include/stdio.h ] || [ ! -f $R$RT/libclang_rt.profile-armhf.a ]; then
 A=/build/apt; rm -rf $A; mkdir -p $A/lists/partial $A/cache/partial; touch $A/status
 echo "deb [check-valid-until=no] http://snapshot.debian.org/archive/debian/$SNAP sid main" > $A/sources.list
 O="-o Dir::Etc::sourcelist=$A/sources.list -o Dir::Etc::sourceparts=- -o Dir::State::Lists=$A/lists
@@ -74,7 +78,7 @@ fi
 # Absolute library links in the sysroot must point inside it.
 find $R -type l -lname '/*' ! -lname "$R/*" | while read l; do ln -sf "$R$(readlink "$l")" "$l"; done
 # The profile runtime for armhf, where the host's clang looks for it.
-RT=$(clang -print-resource-dir)/lib/linux; mkdir -p $RT
+mkdir -p $RT
 cp $R$RT/libclang_rt.profile-armhf.a $RT/
 # 2. Toolchain.
 F="-mcpu=cortex-a53 -mfpu=crypto-neon-fp-armv8 -mfloat-abi=hard -mthumb"

@@ -877,7 +877,8 @@ pub unsafe extern "C" fn main_0(mut argc: i32, mut argv: *mut *mut std::ffi::c_c
     if getuid() != 0 as __uid_t {
         return failure(b"supervisor uid\0" as *const u8 as *const std::ffi::c_char);
     }
-    static mut keep: [*const std::ffi::c_char; 13] = [
+    static mut keep: [*const std::ffi::c_char; 14] = [
+        b"KOSURF_TEMPORARY\0" as *const u8 as *const std::ffi::c_char,
         b"KOSURF_ROTATION\0" as *const u8 as *const std::ffi::c_char,
         b"KOSURF_TOUCH\0" as *const u8 as *const std::ffi::c_char,
         b"KOSURF_EINK_FLASH_AREA\0" as *const u8 as *const std::ffi::c_char,

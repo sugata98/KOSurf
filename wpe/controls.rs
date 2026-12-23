@@ -239,8 +239,9 @@ fn normalize(input: &str) -> Option<String> {
         return None;
     }
     let (scheme, rest) = v.split_once("://").unwrap_or(("https", v));
+    let scheme = scheme.to_ascii_lowercase();
     let host = rest.split(['/', '?', '#']).next()?;
-    if host.is_empty() || host.contains('@') || !matches!(scheme, "http" | "https") {
+    if host.is_empty() || host.contains('@') || !matches!(scheme.as_str(), "http" | "https") {
         return None;
     }
     if !host.starts_with('[')
@@ -675,7 +676,11 @@ impl Controls {
                 {
                     Some("reload") => 3,
                     Some("stop") => 4,
-                    Some("bookmark") => 15,
+                    Some("bookmark") => {
+                        // The host sets it again if this attempt fails too.
+                        self.error = false;
+                        15
+                    }
                     Some("library") => 8,
                     Some("fullscreen") => 7,
                     Some("picker") => 9,
@@ -823,6 +828,26 @@ pub unsafe extern "C" fn ks_find(c: &Controls, w: i32, h: i32, key: *const c_cha
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn address_scheme_ignores_case() {
+        assert_eq!(
+            normalize("HTTPS://Example.com/Path?Q=A").as_deref(),
+            Some("https://Example.com/Path?Q=A")
+        );
+        assert_eq!(normalize("Http://a.test").as_deref(), Some("http://a.test"));
+        assert_eq!(normalize("FTP://a.test"), None);
+    }
+    #[test]
+    fn bookmark_retry_clears_the_error() {
+        let mut c = Controls {
+            mode: MENU,
+            error: true,
+            rows: vec![("bookmark", "Could not save changes")],
+            ..Default::default()
+        };
+        assert_eq!(c.tap(1264, 1680, 300, ROWS + 20), 15);
+        assert!(!c.error);
+    }
     #[test]
     fn address_and_keyboard() {
         for (w, h) in [(1264, 1680), (1680, 1264)] {

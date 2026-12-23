@@ -291,6 +291,12 @@ function Kosurf:run(url, dir)
         })
         return
     end
+    if note.reason and code == 125 then
+        -- It closed normally, but a part of it wouldn't stop.
+        UIManager:show(InfoMessage:new{
+            text = _("KOSurf closed, but part of it is still running. If it doesn't open again, restart the Kobo."),
+        })
+    end
     if not note.reason and code == Launcher.SWITCH_FAILED then
         UIManager:show(InfoMessage:new{
             text = T(_("KOSurf couldn't switch to or from the artifact view and closed. Its log is in %1."),

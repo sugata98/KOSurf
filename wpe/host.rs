@@ -1942,6 +1942,7 @@ unsafe extern "C" fn artifact_parse_https(mut uri: *const std::ffi::c_char) -> *
 }
 unsafe extern "C" fn is_artifact_url(mut uri: *const std::ffi::c_char) -> gboolean {
     let mut parsed: *mut GUri = artifact_parse_https(uri);
+    let _drop_parsed = Release(parsed.cast(), unref_uri);
     return (!parsed.is_null()
         && g_ascii_strcasecmp(
             g_uri_get_host(parsed),
@@ -5033,16 +5034,33 @@ unsafe extern "C" fn install_artifact_filter(
 static mut block_on: i32 = 1;
 static mut block_filter: *mut WebKitUserContentFilter = ::core::ptr::null_mut();
 static mut block_pending: i32 = 0;
+// What waits for the rules, so that no request gets ahead of them.
+static mut block_holds_start: i32 = 0;
+static mut block_holds_reload: i32 = 0;
 unsafe extern "C" fn block_ready(filter: *mut WebKitUserContentFilter) {
     block_pending = 0;
     if filter.is_null() {
+        // Show it as off for this session. The saved choice stays.
         eprintln!("blocking: rules unavailable");
-        return;
+        block_on = 0;
+        if !controls.is_null() {
+            ui_update();
+        }
+    } else {
+        block_filter = filter;
+        if block_on != 0 {
+            webkit_user_content_manager_add_filter(page_content, filter);
+            println!("{} blocking ready", now_ms());
+        }
     }
-    block_filter = filter;
-    if block_on != 0 {
-        webkit_user_content_manager_add_filter(page_content, filter);
-        println!("{} blocking ready", now_ms());
+    let start = block_holds_start != 0;
+    let reload = block_holds_reload != 0;
+    block_holds_start = 0;
+    block_holds_reload = 0;
+    if start {
+        start_browsing();
+    } else if reload && !view.is_null() && native_home == 0 && switching == 0 {
+        webkit_web_view_reload(view);
     }
 }
 unsafe extern "C" fn block_saved(
@@ -5097,6 +5115,7 @@ unsafe extern "C" fn start_blocking() {
     ) as *mut std::ffi::c_char;
     let _drop_path = Release(path.cast(), g_free);
     if g_mkdir_with_parents(path, 0o700 as gint) < 0i32 {
+        block_ready(::core::ptr::null_mut());
         return;
     }
     let store = webkit_user_content_filter_store_new(path);
@@ -5126,7 +5145,8 @@ unsafe extern "C" fn toggle_blocking() {
         webkit_user_content_manager_remove_filter(page_content, block_filter);
     }
     println!("blocking: {}", if block_on != 0 { "on" } else { "off" });
-    if !view.is_null() && native_home == 0 {
+    block_holds_reload = (block_on != 0 && block_pending != 0) as i32;
+    if block_holds_reload == 0 && !view.is_null() && native_home == 0 {
         webkit_web_view_reload(view);
     }
 }
@@ -5838,6 +5858,10 @@ static mut first_address: *const std::ffi::c_char = ::core::ptr::null::<std::ffi
 static mut first_direct: gboolean = 0;
 unsafe extern "C" fn start_browsing() {
     if switching != 0 {
+        return;
+    }
+    if block_pending != 0 {
+        block_holds_start = 1;
         return;
     }
     profile_ready = TRUE as gboolean;

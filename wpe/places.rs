@@ -128,8 +128,8 @@ impl Drop for HistoryWriter {
 
 impl Drop for Places {
     fn drop(&mut self) {
-        if self.writer.is_some() {
-            let _ = self.flush();
+        if self.writer.is_some() && !self.flush() {
+            eprintln!("places: the last visits could not be saved");
         }
     }
 }
@@ -154,6 +154,12 @@ impl Places {
             writable,
             writer: None,
         }
+    }
+
+    /// For a profile that is thrown away on closing: refuse changes instead of
+    /// accepting ones that would be lost.
+    pub fn make_read_only(&mut self) {
+        self.writable = false;
     }
 
     pub fn visit(&mut self, url: &str, title: &str) -> bool {
@@ -478,6 +484,19 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[test]
+    fn a_temporary_profile_refuses_changes() {
+        let profile = Profile::new();
+        let url = "https://example.com/";
+        let mut places = Places::open(&profile.0);
+        places.make_read_only();
+        assert!(!places.toggle(url, "Example"));
+        assert!(!places.visit(url, "Example"));
+        assert!(!places.clear_history());
+        assert!(places.bookmarks.is_empty() && places.history.is_empty());
+        assert!(!profile.0.join(FILE_NAME).exists());
     }
 
     #[test]
