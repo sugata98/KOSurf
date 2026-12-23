@@ -48,6 +48,11 @@ check("command library", L.command("/k", nil, 0), "KOSURF_ROTATION=0 sh '/k/kosu
 check("command url", L.command("/mnt/onboard/.adds/kosurf", "https://x.y/a'b", 1),
       [[KOSURF_ROTATION=90 sh '/mnt/onboard/.adds/kosurf/kosurf.sh' 'https://x.y/a'\''b']])
 
+check("command data elsewhere", L.command("/k/webkit", nil, 0, nil, "/d/it's"),
+      [[KOSURF_DATA='/d/it'\''s' KOSURF_ROTATION=0 sh '/k/webkit/kosurf.sh']])
+check("command data inside", L.command("/k", nil, 0, nil, "/k/data"),
+      "KOSURF_ROTATION=0 sh '/k/kosurf.sh'")
+
 check("exit 5.1 ok", L.exit_code(0), 0)
 check("exit 5.1 status", L.exit_code(3 * 256), 3)
 check("exit 5.2 ok", L.exit_code(true, "exit", 0), 0)

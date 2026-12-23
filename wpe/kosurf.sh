@@ -4,7 +4,7 @@
 #
 # Starts KOSurf's WebKit engine on a Kobo and waits for it to close. Run as
 # root by the KOReader plugin, which has already let go of the screen and
-# the buttons. Installed as .adds/kosurf-webkit/kosurf.sh.
+# the buttons. Installed in the plugin's folder, kosurf.koplugin/webkit.
 #
 #   kosurf.sh [address]
 #
@@ -14,14 +14,15 @@
 # kosurf-wpe-guard runs the browser inside it as KOSurf's own user.
 #
 # Settings come from the environment (see host.rs):
-#   KOSURF_ROTATION, KOSURF_TOUCH, KOSURF_EINK_*
+#   KOSURF_DATA, KOSURF_ROTATION, KOSURF_TOUCH, KOSURF_EINK_*
 
 DIR="${KOSURF_DIR:-$(cd "$(dirname "$0")" && pwd)}"
 case "$DIR" in
   /*) ;;
   *) DIR=$(cd "$DIR" && pwd) || exit 125 ;;
 esac
-DATA="$DIR/data"
+# The plugin keeps the data outside its folder, so updating never touches it.
+DATA="${KOSURF_DATA:-$DIR/data}"
 R=/tmp/kosurf-webkit
 LOG="$DATA/kosurf.log"
 # Exit statuses for the KOReader plugin: 125 when KOSurf refuses to start

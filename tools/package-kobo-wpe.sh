@@ -2,25 +2,24 @@
 # Copyright (C) 2026 Sugata Roy
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# Builds KOSurf's WebKit engine for the Kobo, in an empty staging folder:
+# Builds KOSurf with its WebKit engine as one KOReader plugin folder:
 #
 #   package-kobo-wpe.sh WPE_OUT FBINK_BUILD STAGE
 #
 # WPE_OUT is a folder made by make-wpe-root.sh. Run on Debian with
 # gcc-arm-linux-gnueabihf, e2fsprogs, gzip and Rust (see docs/NATIVE-HOME.md).
-# STAGE gets the files to copy
-# to the root of the Kobo's storage:
-#   .adds/kosurf-webkit/   kosurf.sh, kosurf-wpe-guard, kosurf-wpe-power, engine.img,
+# STAGE gets kosurf.koplugin, to copy into .adds/koreader/plugins on the Kobo:
+#   *.lua, INSTALL.txt     the plugin
+#   webkit/                kosurf.sh, kosurf-wpe-guard, kosurf-wpe-power, engine.img,
 #                          profile-empty.img.gz, licences
-#   .adds/koreader/plugins/kosurf.koplugin/
 set -euo pipefail
 src=$(cd "$(dirname "$0")/.." && pwd)
 wpe=$(realpath "${1:?folder from make-wpe-root.sh}")
 fb=$(realpath "${2:?FBInk folder with Release/static and libi2c-staged}")
 stage=$(realpath -m "${3:?new staging folder}")
 mkdir "$stage"
-app="$stage/.adds/kosurf-webkit"
-plugin="$stage/.adds/koreader/plugins/kosurf.koplugin"
+plugin="$stage/kosurf.koplugin"
+app="$plugin/webkit"
 mkdir -p "$app/licenses" "$plugin"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
@@ -85,5 +84,5 @@ install -m 755 "$src/wpe/kosurf.sh" "$app/kosurf.sh"
 cp "$src"/{LICENSE,NOTICE.md} "$app/"
 cp "$wpe/packages" "$app/licenses/debian-packages.txt"
 cp "$wpe"/licenses/*.txt "$app/licenses/"
-cp "$src"/koreader/kosurf.koplugin/*.lua "$plugin/"
+cp "$src"/koreader/kosurf.koplugin/*.lua "$src/wpe/INSTALL.txt" "$plugin/"
 echo "engine.img: ${size} MB; staged in $stage"

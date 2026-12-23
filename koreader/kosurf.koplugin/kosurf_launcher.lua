@@ -12,7 +12,9 @@ Launcher.DEFAULT_DIR = "/mnt/onboard/.adds/kosurf"
 -- kosurf.sh (WebKit) when it gives up switching to or from the artifact
 -- view: browsing had started, unlike the guard's refusal (125).
 Launcher.SWITCH_FAILED = 3
--- KOSurf built on WebKit, installed beside the Chromium build.
+-- KOSurf built on WebKit comes inside the plugin's own folder, in webkit/.
+-- This folder holds its data (profile and log), so that replacing the plugin
+-- keeps them. Up to Beta 2 the engine was installed here too.
 Launcher.WEBKIT_DIR = "/mnt/onboard/.adds/kosurf-webkit"
 
 -- One shell word, whatever the text holds.
@@ -40,8 +42,8 @@ function Launcher.address(text)
 end
 
 -- The command that runs KOSurf and waits for it. `url` may be nil (the
--- library).
-function Launcher.command(dir, url, rotation_mode, device)
+-- library). `data` is where it keeps its data, when that isn't dir/data.
+function Launcher.command(dir, url, rotation_mode, device, data)
     local parts = {
         "KOSURF_ROTATION=" .. Launcher.degrees(rotation_mode),
         "sh", Launcher.quote(dir .. "/kosurf.sh"),
@@ -51,6 +53,9 @@ function Launcher.command(dir, url, rotation_mode, device)
         if device.touch_mirrored_x then table.insert(flags, "mirror-x") end
         if device.touch_mirrored_y then table.insert(flags, "mirror-y") end
         table.insert(parts, 1, "KOSURF_TOUCH=" .. table.concat(flags, ","))
+    end
+    if data and data ~= dir .. "/data" then
+        table.insert(parts, 1, "KOSURF_DATA=" .. Launcher.quote(data))
     end
     if url then
         table.insert(parts, Launcher.quote(url))
