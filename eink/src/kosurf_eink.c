@@ -183,6 +183,10 @@ KE_EXPORT void kosurf_eink_tick(long long now_ms) {
     ke_policy_tick(&g.policy, now_ms);
 }
 
+KE_EXPORT int kosurf_eink_next_ms(long long now_ms) {
+  return g.open ? ke_policy_next_ms(&g.policy, now_ms) : -1;
+}
+
 KE_EXPORT void kosurf_eink_clean(int full) {
   if (g.open)
     ke_policy_clean(&g.policy, full, g.policy.last_emit_ms);

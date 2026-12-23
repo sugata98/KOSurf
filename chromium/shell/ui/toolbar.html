@@ -203,13 +203,14 @@
       <label for="address">Open an address</label>
       <div class="field">
         <input id="address" type="text" inputmode="none" spellcheck="false"
-               autocapitalize="off" placeholder="claude.ai/public/artifacts/…">
+               autocapitalize="off" placeholder="example.com">
         <button type="submit">Open</button>
       </div>
     </form>
     <div class="keyboard" id="keyboard" role="group" aria-label="Keyboard" hidden></div>
     <ul id="items">
       <li><button data-command="reload" id="reload"><svg class="icon reload-icon" viewBox="0 0 48 48" aria-hidden="true"><path d="M40 19a17 17 0 1 0 0 11M40 6v13H27"/></svg><svg class="icon stop-icon" viewBox="0 0 48 48" aria-hidden="true"><path d="M11 11l26 26M11 37l26-26"/></svg><span>Reload page</span></button></li>
+      <li hidden id="bookmark-row"><button data-command="bookmark" id="bookmark"><svg class="icon" viewBox="0 0 48 48" aria-hidden="true"><path d="M11 6h26v36L24 33 11 42z"/></svg><span>Add bookmark</span></button></li>
       <li><button data-command="library"><svg class="icon" viewBox="0 0 48 48" aria-hidden="true"><path d="M7 8h9v32H7zM23 8v32M31 10l10 29"/></svg>Library</button></li>
       <li><button data-command="fullscreen"><svg class="icon" viewBox="0 0 48 48" aria-hidden="true"><path d="M8 20V8h12M28 8h12v12M40 28v12H28M20 40H8V28"/></svg>Full screen</button></li>
       <li class="orient">

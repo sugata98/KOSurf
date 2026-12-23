@@ -205,8 +205,11 @@ portrait                          landscape
 - The menu covers the page, so nothing behind it needs a refresh. It holds the
   page title, an "Open an address" field, then Reload page
   (Stop loading while loading), Library, Full screen, Screen orientation,
-  Clear ghosting and, set apart below, Close KOSurf. Closing the menu
-  triggers a clean refresh so no ghost of it stays.
+  Block ads and trackers, Clear ghosting and, set apart below, Close KOSurf.
+  Closing the menu triggers a clean refresh so no ghost of it stays.
+- Block ads and trackers shows On or Off at the right of its row. Tapping it
+  switches, closes the menu and reloads the page. With eight rows in
+  landscape, the rows sit slightly closer together so that all of them fit.
 - Screen orientation shows the current choice and opens a popover under its
   row: Auto-rotate (turns with the Kobo), Portrait, Landscape, with a check
   on the current one. The popover is drawn in ink only: a 3 px border, a hard

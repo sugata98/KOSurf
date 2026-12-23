@@ -202,7 +202,81 @@ static void two_pass_article_playback(void) {
   }
 }
 
+static void next_tick_follows_damage_and_interaction(void) {
+  ke_policy p = fresh(0);
+  const ke_rect key = {20, 20, 100, 50};
+  CHECK(ke_policy_next_ms(&p, 10000) == -1);
+  ke_policy_damage(&p, key, 10000);
+  CHECK(count_kind(KE_QUALITY) == 1);
+  CHECK(ke_policy_next_ms(&p, 10000) == -1);
+  ke_policy_interaction(&p, 1, 10010);
+  CHECK(ke_policy_next_ms(&p, 10010) == -1);
+  ke_policy_damage(&p, key, 10030);
+  CHECK(ke_policy_next_ms(&p, 10030) == 170);
+  CHECK(ke_policy_next_ms(&p, 10200) == 0);
+  ke_policy_tick(&p, 10200);
+  CHECK(count_kind(KE_FAST) == 1);
+  CHECK(ke_policy_next_ms(&p, 10200) == -1);
+  ke_policy_interaction(&p, 0, 10323);
+  CHECK(ke_policy_next_ms(&p, 10323) == 250);
+  ke_policy_tick(&p, 10573);
+  CHECK(ke_policy_next_ms(&p, 10573) == 450);
+  ke_policy_tick(&p, 11023);
+  CHECK(count_kind(KE_CLEAN) == 1);
+  CHECK(ke_policy_next_ms(&p, 11023) == -1);
+}
+
+static void next_tick_respects_flash_settle_and_cooldown(void) {
+  ke_policy p = fresh(0);
+  p.config.flash_percent = 45;
+  const ke_rect page = {0, 0, W, H};
+  ke_policy_clean(&p, 1, 10000);
+  ke_policy_damage(&p, page, 10100);
+  CHECK(ke_policy_next_ms(&p, 10100) == 1700);
+  ke_policy_tick(&p, 11800);
+  CHECK(count_kind(KE_FULL) == 2);
+  CHECK(ke_policy_next_ms(&p, 11800) == -1);
+  ke_policy_damage(&p, page, 14000);
+  CHECK(ke_policy_next_ms(&p, 14000) == 700);
+  ke_policy_clean(&p, 1, 14100);
+  CHECK(ke_policy_next_ms(&p, 14100) == -1);
+}
+
+static void next_tick_schedules_periodic_flash_only_after_quiet(void) {
+  ke_policy p = fresh(1);
+  p.config.flash_percent = 45;
+  const ke_rect key = {20, 20, 100, 50};
+  ke_policy_damage(&p, key, 10000);
+  CHECK(ke_policy_next_ms(&p, 10000) == 1400);
+  ke_policy_interaction(&p, 1, 10100);
+  CHECK(ke_policy_next_ms(&p, 12000) == -1);
+  ke_policy_interaction(&p, 0, 12000);
+  CHECK(ke_policy_next_ms(&p, 12000) == 250);
+  ke_policy_tick(&p, 12250);
+  CHECK(ke_policy_next_ms(&p, 12250) == 1150);
+  ke_policy_tick(&p, 13400);
+  CHECK(count_kind(KE_FULL) == 1);
+  CHECK(ke_policy_next_ms(&p, 13400) == -1);
+}
+
+static void thin_updates_are_safe_for_fbink(void) {
+  ke_policy p = fresh(0);
+  ke_policy_interaction(&p, 1, 10000);
+  ke_policy_damage(&p, (ke_rect){48, 1599, 1168, 1}, 10001);
+  CHECK(count == 1 && log_[0].kind == KE_FAST);
+  CHECK(log_[0].rect.y == 1599 && log_[0].rect.h == 2);
+  p = fresh(0);
+  ke_policy_damage(&p, (ke_rect){W-1, H-1, 8, 8}, 10000);
+  CHECK(count == 1);
+  CHECK(log_[0].rect.x == W-2 && log_[0].rect.w == 2);
+  CHECK(log_[0].rect.y == H-2 && log_[0].rect.h == 2);
+}
+
 int main(void) {
+  thin_updates_are_safe_for_fbink();
+  next_tick_follows_damage_and_interaction();
+  next_tick_respects_flash_settle_and_cooldown();
+  next_tick_schedules_periodic_flash_only_after_quiet();
   two_pass_article_playback();
   settled_page_flash();
   slow_motion_finishes_with_one_flash();

@@ -21,7 +21,7 @@ Chromium files remain subject to Chromium's licence for the original parts.
 
 ## WPE WebKit
 
-The WebKit build of KOSurf (`wpe/`, installed as `.adds/kosurf-webkit`) runs on
+The WebKit build of KOSurf (`wpe/`, installed in `kosurf.koplugin/webkit`) runs on
 WPE WebKit (<https://wpewebkit.org/>), Copyright Apple Inc., Igalia S.L. and
 other contributors, under the GNU Lesser General Public License v2.1 and
 BSD-style licences. Its engine image also contains Debian packages (the C

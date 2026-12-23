@@ -1,0 +1,33 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Counting in binary</title>
+<style>
+body{max-width:34em;margin:auto;padding:5%;font:22px/1.48 "DejaVu Serif",serif;color:#17242a}
+h1,button,output,small{font-family:"DejaVu Sans",sans-serif}
+small{border-top:5px solid #134942;display:block;padding-top:12px}
+main{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+button{padding:20px 0;border:2px solid;border-radius:10px;background:white;color:#16282b;font-size:26px}
+button[aria-pressed=true]{color:white;background:#134942}
+output{display:block;text-align:center;padding:28px 0;font-size:32px}
+body.reader{color:black;font-size:25px;line-height:1.6}
+.reader button[aria-pressed=true]{background:black}
+</style>
+<body class="standard">
+<small>NUMBER SYSTEMS　 /　 01</small>
+<h1>Four switches, sixteen numbers</h1>
+<p>Each switch carries a value. Turn one on to add its value to the total. Turn it off to take that value away.</p>
+<main><button>8</button><button>4</button><button>2</button><button>1</button></main>
+<output aria-live="polite"></output>
+<p>Try making eleven. Start with eight, then add two and one. Reading from left to right, the switches show 1011 in binary.</p>
+<script>
+const keys = [...document.querySelectorAll("button")];
+let number = 5;
+function render() {
+  keys.forEach(b => b.setAttribute("aria-pressed", String(Boolean(number & Number(b.textContent)))));
+  document.querySelector("output").textContent = number.toString(2).padStart(4,"0") + "₂ = " + number;
+}
+keys.forEach(b => b.onclick = () => {number ^= Number(b.textContent); render()});
+render();
+</script>

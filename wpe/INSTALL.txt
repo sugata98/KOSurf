@@ -1,0 +1,33 @@
+KOSurf (WebKit) for Kobo Libra Colour
+=====================================
+
+You need a Kobo Libra Colour with KOReader installed and 1 GiB free. Other
+Kobo models are untested.
+
+Install
+1. Exit KOReader. Connect the Kobo by USB and tap Connect.
+2. Unzip the download. Copy the kosurf.koplugin folder into
+       .adds/koreader/plugins
+   on the Kobo. The .adds folder is hidden: press Command Shift . in Finder
+   on a Mac, or turn on hidden items in Windows Explorer.
+3. Eject the Kobo and start KOReader. Open Tools > KOSurf > Library.
+   The first start creates a 256 MiB profile.
+
+Update
+Replace the kosurf.koplugin folder with the new one. Your sign-ins,
+bookmarks and history are in .adds/kosurf-webkit/data and stay as they are.
+
+Coming from Beta 1 or Beta 2, you can then free about 500 MB: in
+.adds/kosurf-webkit, delete everything except the data folder.
+
+Remove
+Delete kosurf.koplugin. To erase your sign-ins, bookmarks and history too,
+delete .adds/kosurf-webkit.
+
+With KOSurf's Chromium build also installed, Library opens Chromium's saved
+pages. Turn on Tools > KOSurf > Use the WebKit engine to browse with WebKit.
+
+Stock Kobo firmware lacks WebKit's usual per-process sandbox. Stick to
+content you trust and avoid sensitive sign-ins.
+
+https://github.com/sugata98/KOSurf

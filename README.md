@@ -1,11 +1,99 @@
 # KOSurf
 
-A modern web browser for Kobo e-readers, built on Chromium and tuned for E Ink.
+A browser for reading interactive articles on Kobo. Open a website, pin a bookmark to Home or turn the reader sideways for a wider diagram. KOSurf runs on the device and launches from KOReader.
 
-KOSurf runs Chromium's rendering engine directly on the Kobo's framebuffer and
-drives the E Ink panel itself, so pages with real JavaScript, CSS animation and
-colour (on Kaleido panels such as the Kobo Libra Colour) work on the device.
-It launches from KOReader.
+## [⬇ Download KOSurf WebKit for Kobo Libra Colour · 154 MiB ZIP](https://github.com/sugata98/KOSurf/releases/download/webkit-v0.1.0-beta.3/KOSurf-WebKit-0.1.0-beta.3-Libra-Colour.zip)
+
+**v0.1.0 Beta 3** · [Installation steps](#install-kosurf-webkit) · [Release notes and known issues](https://github.com/sugata98/KOSurf/releases/tag/webkit-v0.1.0-beta.3) · [SHA-256 checksum](https://github.com/sugata98/KOSurf/releases/download/webkit-v0.1.0-beta.3/SHA256SUMS.txt)
+
+The ZIP includes the KOReader plugin, WebKit engine and runtime libraries. This beta targets the **Kobo Libra Colour**. Other models are untested.
+
+| Home | Bookmarks | Article Mode |
+|:---:|:---:|:---:|
+| [![Home with pinned sites and recent pages](docs/screenshots/home.png)](docs/screenshots/home.png) | [![Pin and unpin saved pages](docs/screenshots/bookmarks.png)](docs/screenshots/bookmarks.png) | [![Article Mode with a database diagram](docs/screenshots/reading.png)](docs/screenshots/reading.png) |
+
+<details>
+<summary>See the keyboard, rotation menu and landscape view</summary>
+
+| Address keyboard | Orientation |
+|:---:|:---:|
+| ![Native address keyboard](docs/screenshots/keyboard.png) | ![Auto-rotate, portrait and landscape controls](docs/screenshots/orientation.png) |
+
+![Reading in landscape on a Kobo Libra Colour](docs/screenshots/landscape.png)
+
+</details>
+
+Captured from the framebuffer of a Kobo Libra Colour with a separate demo profile, sample bookmarks and a local article. The physical panel has different colour and refresh characteristics.
+
+## Install KOSurf WebKit
+
+The download is one KOReader plugin folder with everything inside.
+
+1. **Check your Kobo.** You need KOReader installed and at least **1 GiB free**.
+2. **Connect over USB.** Close KOSurf, exit KOReader, plug in the Kobo and tap **Connect**.
+3. **Unzip the [download](https://github.com/sugata98/KOSurf/releases/download/webkit-v0.1.0-beta.3/KOSurf-WebKit-0.1.0-beta.3-Libra-Colour.zip)** and copy the `kosurf.koplugin` folder into `.adds/koreader/plugins` on the Kobo. The `.adds` folder is hidden. In Finder, press **Command + Shift + .** to show it.
+4. **Safely eject and unplug the Kobo.** Start KOReader and choose **Tools → KOSurf → Library**. The first launch creates a 256 MiB profile. Open **Bookmarks → Offline demos** to test without Wi-Fi.
+
+**Updating:** replace the `kosurf.koplugin` folder with the new one. Your sign-ins, bookmarks and history stay in `.adds/kosurf-webkit/data`. Coming from Beta 1 or Beta 2, you can then free about 500 MB by deleting everything in `.adds/kosurf-webkit` **except the `data` folder**.
+
+**Already using KOSurf Chromium?** Library still opens Chromium’s saved pages when both engines are installed. In **Tools → KOSurf**, enable **Use the WebKit engine**, then choose **Open an address**. Each engine keeps its own profile.
+
+**Experimental on stock Kobo firmware.** WebKit’s usual per-process sandbox is unavailable. Use trusted content and avoid sensitive sign-ins.
+
+## WebKit edition
+
+This branch uses WPE WebKit for web content. Rust draws the toolbar, menus, keyboards and home page. It also handles input decoding, framebuffer updates, saved pages, cache policy, power events and WebKit restarts. Rust also covers the compositor, browser host, privilege guard and display policy. It links to WebKit, FreeType and FBInk through their native APIs. Article Mode uses JavaScript in an isolated world.
+
+### Pin a site to Home
+
+1. Open a site and choose **⋯ → Add bookmark**.
+2. Tap the books icon, open **Bookmarks** and tap **Pin**. Return to **Home** to open it in one tap.
+
+See [native controls and build instructions](docs/NATIVE-HOME.md) and [WebKit artifact compatibility](docs/WEBKIT-ARTIFACTS.md). The source package includes a binary-counting demo. Local builds can use their own preview articles.
+
+### New in Beta 3
+
+- **One-folder install.** The engine now sits inside the plugin folder.
+- **Faster pages.** WebKit is tuned with a recording of real browsing. A React test page takes 3.06 s instead of 3.82 s.
+- **Back from memory.** Recent pages usually reopen without loading again. A local test page takes 0.53 s instead of 0.90 s.
+- **Ad and tracker blocking.** On by default. Turn it off with **⋯ → Block ads and trackers**.
+
+Times were measured on a Kobo Libra Colour.
+
+### WebKit benchmarks on Kobo Libra Colour
+
+The toolbar appeared **19% sooner** and the offline demo list opened **14% sooner** in median on-device timings. KOSurf draws Home first, then starts WebKit during idle time. It warms a local page without fetching your pinned sites.
+
+| On-device measurement | Before | After |
+|---|---:|---:|
+| Library tap to first toolbar pixels | 1,291 ms | 1,046 ms |
+| Offline demos tap to page change | 407 ms | 349 ms |
+| Home memory after warmup, across browser processes (PSS) | 209 MiB | 209 MiB |
+| Voluntary context switches on the main thread in 5 idle seconds | 51 | 0 |
+
+These medians compare `6049abd` with `a0fcebe` using a separate test profile. We sampled the framebuffer every 20 ms across five original launches, three optimized launches and three offline page opens per build. The page tests allowed WebKit to warm up. Opening a link immediately can still incur startup time. The timings exclude physical E Ink settling and network latency. The idle count measures scheduling activity and cannot predict battery life.
+
+<details>
+<summary>Keyboard, drawing and history benchmarks</summary>
+
+| Workload on the Kobo | Before | After |
+|---|---:|---:|
+| 10,000 key lookups | 211.91 ms | 3.56 ms |
+| 50 address edits, drawing only | 267.01 ms | 26.06 ms |
+| 30 rapid history visits, time on the calling thread | 104.62 ms | 1.23 ms |
+| Same visits including the final save | 104.64 ms | 5.71 ms |
+
+Each row shows the median of three paired runs. These are batch timings. Drawing excludes font rasterization and physical panel refresh. The history test reopened the saved file and verified all 30 entries.
+
+KOSurf caches keyboard layouts, redraws only the address field during ordinary typing and batches history writes in the background. Bookmarks, pins and deletions still save synchronously. The display scheduler wakes for pending frames and ghosting cleanup.
+
+The comparison preceded a [fix for single-pixel refreshes](https://github.com/sugata98/KOSurf/commit/8c1b9a5). A separate launch check with an existing signed-in profile took 1,371 ms after that fix. It recorded no refresh errors.
+
+</details>
+
+## Chromium edition
+
+The repository also includes the original Chromium implementation. The following notes and build commands describe that edition.
 
 **Experimental build for Kobo Libra Colour.** The launcher runs Chromium
 without its process sandbox. Use trusted local files and avoid signing in
@@ -55,6 +143,7 @@ reopen the page. On battery, waking normally returns to the page.
 
 | Directory | Contents |
 |---|---|
+| `wpe/` | Native Rust controls, WPE host, launcher and helpers |
 | `chromium/ozone` | Ozone platform that draws to the Linux framebuffer and reads Kobo touch and button input |
 | `chromium/shell` | The reader shell: toolbar, library, reading progress, full-screen mode |
 | `chromium/patches` | Small changes to Chromium needed on Kobo kernels |

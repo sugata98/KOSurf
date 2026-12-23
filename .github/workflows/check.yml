@@ -23,9 +23,16 @@ jobs:
         run: |
           sh -n wpe/kosurf.sh
           for f in tools/*.sh; do bash -n "$f"; done
-      - name: WebKit guard and sleep helper build
+      - name: Test native browser and helpers
         run: |
-          for t in guard power; do
-            arm-linux-gnueabihf-gcc -O2 -Wall -Wextra -Werror -static -s \
-              wpe/kosurf-wpe-$t.c -o /tmp/kosurf-wpe-$t
+          for t in browser power supervisor render; do
+            rustc --edition=2021 --test "wpe/$t.rs" -o "/tmp/test-$t"
+            "/tmp/test-$t"
           done
+      - name: Cross-build native browser, guard and helpers
+        run: |
+          rustup target add armv7-unknown-linux-gnueabihf armv7-unknown-linux-musleabihf
+          tools/build-wpe-browser.sh /tmp/kosurf-archives
+          tools/build-wpe-power.sh /tmp/kosurf-wpe-power
+          tools/build-wpe-supervisor.sh /tmp/kosurf-supervisor
+          arm-linux-gnueabihf-gcc -static -s -Wl,--gc-sections /tmp/kosurf-archives/libguard.a -o /tmp/kosurf-wpe-guard -ldl -lpthread -lm

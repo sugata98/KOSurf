@@ -16,7 +16,8 @@ local WidgetContainer = require("ui/widget/container/widgetcontainer")
 local lfs = require("libs/libkoreader-lfs")
 local logger = require("logger")
 local _ = require("gettext")
-local T = require("ffi/util").template
+local ffiUtil = require("ffi/util")
+local T = ffiUtil.template
 
 local Launcher = require("kosurf_launcher")
 
@@ -49,6 +50,21 @@ local function installed(dir)
                  and file(dir .. "/kosurf-wpe-power")))
 end
 
+-- The WebKit engine: the one inside this plugin's folder, or one installed
+-- beside KOReader by an earlier version. KOReader gives the plugin a relative
+-- path; kosurf.sh and the messages need the full one.
+function Kosurf:webkitDir()
+    local inside = self.path and ffiUtil.realpath(self.path .. "/webkit")
+    if inside and installed(inside) then return inside end
+    return Launcher.WEBKIT_DIR
+end
+
+-- Where an engine keeps its profile, log and handoff note.
+function Kosurf:dataDir(dir)
+    if dir == self:webkitDir() then return Launcher.WEBKIT_DIR .. "/data" end
+    return dir .. "/data"
+end
+
 -- The engine to use. Chromium stays the default, so updating doesn't move
 -- anyone to WebKit (a separate profile, without their sign-ins): WebKit
 -- when it is chosen in the menu, or when it is the only one installed.
@@ -58,9 +74,10 @@ function Kosurf:dir(for_library)
     if self.settings.dir then return self.settings.dir end
     local chromium = installed(Launcher.DEFAULT_DIR)
     if for_library and chromium then return Launcher.DEFAULT_DIR end
-    if installed(Launcher.WEBKIT_DIR)
+    local webkit = self:webkitDir()
+    if installed(webkit)
             and (self.settings.engine == "webkit" or not chromium) then
-        return Launcher.WEBKIT_DIR
+        return webkit
     end
     return Launcher.DEFAULT_DIR
 end
@@ -109,11 +126,11 @@ function Kosurf:addToMainMenu(menu_items)
                 help_text = _("Switch between WebKit and Chromium. Each engine keeps its own browsing data. Sign-in compatibility varies by site. The Library stays in Chromium, where pages are saved."),
                 enabled_func = function()
                     return not self.settings.dir
-                        and installed(Launcher.WEBKIT_DIR) and installed(Launcher.DEFAULT_DIR)
+                        and installed(self:webkitDir()) and installed(Launcher.DEFAULT_DIR)
                 end,
-                checked_func = function() return self:dir() == Launcher.WEBKIT_DIR end,
+                checked_func = function() return self:dir() == self:webkitDir() end,
                 callback = function()
-                    self.settings.engine = self:dir() == Launcher.WEBKIT_DIR and "chromium" or "webkit"
+                    self.settings.engine = self:dir() == self:webkitDir() and "chromium" or "webkit"
                     self:save()
                 end,
             },
@@ -179,7 +196,7 @@ function Kosurf:open(url, wake, dir)
     dir = dir or self:dir()
     if not installed(dir) then
         UIManager:show(InfoMessage:new{
-            text = T(_("KOSurf isn't installed. Copy it to %1 on the Kobo."), dir),
+            text = _("Some of KOSurf's files are missing. Copy KOSurf to the Kobo again."),
         })
         return
     end
@@ -222,7 +239,8 @@ function Kosurf:run(url, dir)
 
     self.wake_url = nil
     self:readHandoff(dir) -- Discard a stale sleep request after an interrupted run.
-    local command = Launcher.command(dir, url, Device.screen:getRotationMode(), Device)
+    local command = Launcher.command(dir, url, Device.screen:getRotationMode(), Device,
+                                     self:dataDir(dir))
     logger.info("KOSurf: opening", url and "page" or "library")
     local code = Launcher.exit_code(os.execute(command))
     local failed = Launcher.reacquire_input(Device.input, Device, released)
@@ -273,15 +291,21 @@ function Kosurf:run(url, dir)
         })
         return
     end
+    if note.reason and code == 125 then
+        -- It closed normally, but a part of it wouldn't stop.
+        UIManager:show(InfoMessage:new{
+            text = _("KOSurf closed, but part of it is still running. If it doesn't open again, restart the Kobo."),
+        })
+    end
     if not note.reason and code == Launcher.SWITCH_FAILED then
         UIManager:show(InfoMessage:new{
             text = T(_("KOSurf couldn't switch to or from the artifact view and closed. Its log is in %1."),
-                     dir .. "/data/kosurf.log"),
+                     self:dataDir(dir) .. "/kosurf.log"),
         })
     elseif not note.reason and code ~= 0 then
         UIManager:show(InfoMessage:new{
             text = T(_("KOSurf closed unexpectedly (%1). Its log is in %2."),
-                     code, dir .. "/data/kosurf.log"),
+                     code, self:dataDir(dir) .. "/kosurf.log"),
         })
     end
 
@@ -291,7 +315,7 @@ function Kosurf:run(url, dir)
 end
 
 function Kosurf:readHandoff(dir)
-    local path = dir .. "/data/handoff"
+    local path = self:dataDir(dir) .. "/handoff"
     local file = io.open(path, "r")
     if not file then return {} end
     local text = file:read("*a")

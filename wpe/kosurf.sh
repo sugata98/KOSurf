@@ -4,7 +4,7 @@
 #
 # Starts KOSurf's WebKit engine on a Kobo and waits for it to close. Run as
 # root by the KOReader plugin, which has already let go of the screen and
-# the buttons. Installed as .adds/kosurf-webkit/kosurf.sh.
+# the buttons. Installed in the plugin's folder, kosurf.koplugin/webkit.
 #
 #   kosurf.sh [address]
 #
@@ -13,11 +13,16 @@
 # device nodes, a private /tmp and the saved profile (data/profile.img), and
 # kosurf-wpe-guard runs the browser inside it as KOSurf's own user.
 #
-# Settings come from the environment (see kosurf-wpe.c):
-#   KOSURF_ROTATION, KOSURF_TOUCH, KOSURF_EINK_*
+# Settings come from the environment (see host.rs):
+#   KOSURF_DATA, KOSURF_ROTATION, KOSURF_TOUCH, KOSURF_EINK_*
 
 DIR="${KOSURF_DIR:-$(cd "$(dirname "$0")" && pwd)}"
-DATA="$DIR/data"
+case "$DIR" in
+  /*) ;;
+  *) DIR=$(cd "$DIR" && pwd) || exit 125 ;;
+esac
+# The plugin keeps the data outside its folder, so updating never touches it.
+DATA="${KOSURF_DATA:-$DIR/data}"
 R=/tmp/kosurf-webkit
 LOG="$DATA/kosurf.log"
 # Exit statuses for the KOReader plugin: 125 when KOSurf refuses to start
@@ -51,9 +56,23 @@ browser_pids() { # everything running from the engine image
 CPU1=/sys/devices/system/cpu/cpu1/online
 CPU1_WAS=
 WATCH=
+RUNNER=
+SUPERVISOR="$DIR/kosurf-supervisor"
+# Select once, before launch. Never retry a failed session with a second guard.
+if [ "${KOSURF_SUPERVISOR:-auto}" = shell ] || [ ! -x "$SUPERVISOR" ]; then
+  SUPERVISOR=
+fi
 cleanup() {
   [ -n "$WATCH" ] && kill "$WATCH" 2>/dev/null
-  pids=$(browser_pids); [ -n "$pids" ] && kill -9 $pids 2>/dev/null
+  if [ -n "$SUPERVISOR" ]; then
+    if ! "$SUPERVISOR" cleanup "$R" >>"$LOG" 2>&1; then
+      # Leave mounts intact if a worker might still be using the profile.
+      if [ -n "$CPU1_WAS" ]; then echo "$CPU1_WAS" >"$CPU1" 2>/dev/null; fi
+      return 125
+    fi
+  else
+    pids=$(browser_pids); [ -n "$pids" ] && kill -9 $pids 2>/dev/null
+  fi
   sync
   for m in $R/home/kosurf $R/etc/resolv.conf $R/mnt/onboard/.kobo/version \
            $R/dev/shm $R/dev $R/proc $R/sys $R/tmp $R; do
@@ -61,8 +80,18 @@ cleanup() {
   done
   if [ -n "$CPU1_WAS" ]; then echo "$CPU1_WAS" >"$CPU1" 2>/dev/null; fi
 }
-trap cleanup EXIT INT TERM
-cleanup  # a session that ended badly may have left mounts behind
+interrupt() {
+  trap '' INT TERM
+  if [ -n "$RUNNER" ]; then
+    kill -TERM "$RUNNER" 2>/dev/null
+    wait "$RUNNER"
+  fi
+  exit "$1"
+}
+trap 'interrupt 130' INT
+trap 'interrupt 143' TERM
+cleanup || exit 125  # a session that ended badly may have left mounts behind
+trap cleanup EXIT
 
 {
   mkdir -p $R &&
@@ -101,6 +130,7 @@ done
 # image, because the Kobo's storage is FAT and cannot keep files private to
 # one user. Without it the profile lasts one session.
 PROFILE_IMAGE="$DATA/profile.img"
+unset KOSURF_TEMPORARY
 if [ ! -e "$PROFILE_IMAGE" ] && [ -f "$DIR/profile-empty.img.gz" ]; then
   gunzip -c "$DIR/profile-empty.img.gz" >"$PROFILE_IMAGE.new" &&
     mv "$PROFILE_IMAGE.new" "$PROFILE_IMAGE" || rm -f "$PROFILE_IMAGE.new"
@@ -111,6 +141,7 @@ if [ -f "$PROFILE_IMAGE" ] &&
 else
   mount -t tmpfs -o size=64m,mode=700,nosuid,nodev,noexec kosurf-home $R/home/kosurf || exit 125
   echo "profile: this session only" >>"$LOG"
+  export KOSURF_TEMPORARY=1  # so it doesn't claim to save bookmarks
 fi
 chown $ID:$ID $R/home/kosurf && chmod 700 $R/home/kosurf || exit 125
 rm -f $R/home/kosurf/handoff
@@ -132,43 +163,51 @@ if [ -n "$PWR" ]; then
 fi
 
 echo "kosurf.sh: start $(date -u +%Y-%m-%dT%H:%M:%SZ), free $(awk '/MemAvailable/{print $2}' /proc/meminfo) kB" >>"$LOG"
-switches=0
-while :; do
-  started=$(date +%s)
-  "$DIR/kosurf-wpe-guard" "$R" "$@" >>"$LOG" 2>&1
+if [ -n "$SUPERVISOR" ]; then
+  "$SUPERVISOR" run "$DIR/kosurf-wpe-guard" "$R" "$@" >>"$LOG" 2>&1 &
+  RUNNER=$!
+  wait "$RUNNER"
   status=$?
-  [ "$status" -eq 42 ] || break
+  RUNNER=
+else
+  switches=0
+  while :; do
+    started=$(date +%s)
+    "$DIR/kosurf-wpe-guard" "$R" "$@" >>"$LOG" 2>&1
+    status=$?
+    [ "$status" -eq 42 ] || break
 
-  # Allow ordinary browsing between switches, but stop rapid redirect loops.
-  elapsed=$(($(date +%s) - started))
-  [ "$elapsed" -ge 10 ] && switches=0
-  switches=$((switches + 1))
-  if [ "$switches" -gt 4 ]; then
-    echo "kosurf.sh: too many rapid browser switches" >>"$LOG"
-    status=$SWITCH_FAILED
-    break
-  fi
+    # Allow ordinary browsing between switches, but stop rapid redirect loops.
+    elapsed=$(($(date +%s) - started))
+    [ "$elapsed" -ge 10 ] && switches=0
+    switches=$((switches + 1))
+    if [ "$switches" -gt 4 ]; then
+      echo "kosurf.sh: too many rapid browser switches" >>"$LOG"
+      status=$SWITCH_FAILED
+      break
+    fi
 
-  # The old WebKit processes must leave before the next guard opens the profile.
-  pids=$(browser_pids)
-  if [ -n "$pids" ]; then
-    kill $pids 2>/dev/null
-    sleep 1
+    # The old WebKit processes must leave before the next guard opens the profile.
     pids=$(browser_pids)
     if [ -n "$pids" ]; then
-      kill -9 $pids 2>/dev/null
+      kill $pids 2>/dev/null
       sleep 1
+      pids=$(browser_pids)
+      if [ -n "$pids" ]; then
+        kill -9 $pids 2>/dev/null
+        sleep 1
+      fi
     fi
-  fi
-  if [ -n "$(browser_pids)" ]; then
-    echo "kosurf.sh: old browser processes still running" >>"$LOG"
-    status=$SWITCH_FAILED
-    break
-  fi
+    if [ -n "$(browser_pids)" ]; then
+      echo "kosurf.sh: old browser processes still running" >>"$LOG"
+      status=$SWITCH_FAILED
+      break
+    fi
 
-  echo "kosurf.sh: switching browser mode" >>"$LOG"
-  set -- --resume
-done
+    echo "kosurf.sh: switching browser mode" >>"$LOG"
+    set -- --resume
+  done
+fi
 echo "kosurf.sh: exit $status" >>"$LOG"
 
 # The note for the KOReader plugin, from a session that ended normally. The
@@ -177,7 +216,8 @@ echo "kosurf.sh: exit $status" >>"$LOG"
 if [ "$status" -eq 0 ]; then
   "$DIR/kosurf-wpe-guard" --copy-handoff "$R/home/kosurf/handoff" "$DATA/handoff" >>"$LOG" 2>&1
 fi
-cleanup
 trap - EXIT
+trap '' INT TERM
+cleanup || status=125
 sync
 exit "$status"
